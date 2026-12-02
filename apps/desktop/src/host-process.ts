@@ -1,6 +1,6 @@
 /** Electron Node-mode child lifecycle for the shared Web application. */
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess, type Serializable } from 'node:child_process'
 import { DesktopParentAuthentication } from './parent-authentication.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -9,6 +9,27 @@ import { desktopNodeEnvironment } from './node-environment.ts'
 import { serveNimiText } from './nimi-text.ts'
 import { serveNimiEcosystem, type NimiEcosystemBridge, type NimiEcosystemServices } from './nimi-ecosystem.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
+
+/** The parts of a spawned Host process a {@link DesktopHostChannel} uses; a `ChildProcess` satisfies it. */
+export interface DesktopHostChild {
+  readonly pid?: number | undefined
+  readonly connected: boolean
+  send(message: Serializable, callback?: (error: Error | null) => void): boolean
+  kill(signal?: NodeJS.Signals): boolean
+}
+
+/**
+ * An additional message exchange over one Host process's IPC channel, owned by a Main feature.
+ * `attach` runs once per spawned Host before any message arrives.
+ */
+export interface DesktopHostChannel {
+  /**
+   * @param child - The spawned Host process; the channel sends on it only while it is connected.
+   * @param host - `fail` reports an unexpected Host failure; `stopping` is true once Main requested teardown.
+   * @returns Receiver offered every Host message first; true claims the message, false leaves it to the shell events.
+   */
+  attach(child: DesktopHostChild, host: { fail(error: Error): void; stopping(): boolean }): (message: unknown) => boolean
+}
 
 interface ReadyEvent {
   readonly type: 'ready'
@@ -179,6 +200,31 @@ export class DesktopHostFatalError extends Error {
   get diagnostic(): string | undefined { return this.#diagnostic }
 }
 
+/** Launch configuration and Main-process listeners for one Desktop Host. */
+export interface DesktopHostProcessOptions {
+  /** Loopback inspector port for workspace development. */
+  readonly inspectPort?: number | undefined
+  /** Environment inherited by the Host and its plugin subprocesses. Defaults to the current process environment. */
+  readonly environment?: NodeJS.ProcessEnv
+  /** Dependency payload exposed to the profile as `DSH_PRIMARY_RUNTIME`. */
+  readonly primaryRuntime?: string
+  /** Bundled pnpm entry and Node launcher directory, scoped to package operations. */
+  readonly packageManager?: { readonly pnpm: string; readonly nodeBin: string }
+  readonly nimiText?: Parameters<typeof serveNimiText>[1] | undefined
+  readonly nimiModelInfo?: Parameters<typeof serveNimiText>[2] | undefined
+  readonly nimiEcosystem?: NimiEcosystemServices | undefined
+  /** Absolute path of the receiver preinstalled by Desktop. */
+  readonly frameReceiverPath?: string
+  /** Receives the first unexpected child failure, including after readiness. */
+  readonly onFailure?: ((error: Error) => void) | undefined
+  /** Private credential updates for embedded Platform views. */
+  readonly onPlatformSession?: (session: PlatformSession | null) => void
+  /** Diagnostic sink; malformed records are ignored without failing the Host. */
+  readonly onPluginOperation?: (record: PluginOperationRecord) => void
+  /** Feature exchanges attached before the spawned Host sends its first message. */
+  readonly channels?: readonly DesktopHostChannel[]
+}
+
 /** One Web backend running under the Electron executable in Node mode. */
 export class DesktopHostProcess {
   readonly #authentication = new DesktopParentAuthentication()
@@ -207,41 +253,25 @@ export class DesktopHostProcess {
    * @param node - Absolute Electron executable in Node mode.
    * @param runtimeDir - Immutable packages carried by the current application.
    * @param projectDir - Desktop plugin profile and child working directory.
-   * @param inspectPort - Optional loopback inspector port for workspace development.
-   * @param environment - Environment inherited by the Host and its plugin subprocesses.
-   * @param onFailure - Receives the first unexpected child failure, including after readiness.
-   * @param primaryRuntime - Optional bundled dependency payload; the Host exposes it to its profile as `DSH_PRIMARY_RUNTIME`.
-   * @param packageManager - Bundled pnpm entry and Node launcher directory, scoped to package operations.
-   * @param onPlatformSession - Private credential updates for embedded Platform views.
-   * @param onPluginOperation - Optional diagnostic sink; malformed records are ignored without failing the Host.
+   * @param options - Launch configuration and listeners for this child.
    */
   constructor(
     private readonly node: string,
     private readonly runtimeDir: string,
     private readonly projectDir: string,
-    private readonly inspectPort?: number,
-    private readonly environment: NodeJS.ProcessEnv = process.env,
-    private readonly onFailure?: (error: Error) => void,
-    private readonly primaryRuntime?: string,
-    private readonly packageManager?: { readonly pnpm: string; readonly nodeBin: string },
-
-    private readonly onPlatformSession?: (session: PlatformSession | null) => void,
-    private readonly onPluginOperation?: (record: PluginOperationRecord) => void,
-    private readonly nimiText?: Parameters<typeof serveNimiText>[1],
-    private readonly nimiModelInfo?: Parameters<typeof serveNimiText>[2],
-    private readonly nimiEcosystem?: NimiEcosystemServices,
+    private readonly options: DesktopHostProcessOptions = {},
   ) {}
 
   /** A model record can be edited in Home while the DSH window is in the background. */
   refreshNimiModels(): void {
-    if (this.nimiModelInfo && !this.stopping && this.child?.connected) {
+    if (this.options.nimiModelInfo && !this.stopping && this.child?.connected) {
       this.child.send({ type: 'nimi-models-refresh' }, () => { /* A disconnected Host is already retiring. */ })
     }
   }
 
   /** Adopt the latest observed revision for one or all Nimi AIConfig records in the worker adapter. */
   adoptNimiRevision(configRef?: string): void {
-    if (this.nimiModelInfo && !this.stopping && this.child?.connected) {
+    if (this.options.nimiModelInfo && !this.stopping && this.child?.connected) {
       this.child.send({ type: 'nimi-adopt-revision', ...(configRef ? { configRef } : {}) }, () => { /* A disconnected Host is already retiring. */ })
     }
   }
@@ -261,37 +291,43 @@ export class DesktopHostProcess {
   async start(): Promise<DesktopHostReady> {
     if (this.child !== undefined) return this.readyPromise
     const entry = join(this.runtimeDir, 'node_modules', '@deepseek-ai', 'dsh-desktop-host', 'lib', 'index.js')
+    const { inspectPort, primaryRuntime, packageManager, frameReceiverPath, environment = process.env, channels = [] } = this.options
     const child = spawn(this.node, [
       '--expose-internals',
-      ...(this.inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(this.inspectPort)}`]),
+      ...(inspectPort === undefined ? [] : [`--inspect=127.0.0.1:${String(inspectPort)}`]),
       entry,
       this.runtimeDir,
       this.projectDir,
       // Empty asks the Host for the payload beside its runtime directory, so that layout has one owner.
-      this.primaryRuntime ?? '',
-      ...this.packageManager === undefined ? [] : [this.packageManager.pnpm, this.packageManager.nodeBin],
+      primaryRuntime ?? '',
+      ...packageManager === undefined ? [] : [packageManager.pnpm, packageManager.nodeBin],
+      ...(frameReceiverPath === undefined ? [] : ['--frame-receiver-path', frameReceiverPath]),
     ], {
       cwd: this.projectDir,
-      env: desktopNodeEnvironment(this.node, undefined, this.nimiText === undefined ? this.environment : {
-        ...Object.fromEntries(Object.entries(this.environment).filter(([name]) => !name.startsWith('NIMI_'))),
+      env: desktopNodeEnvironment(this.node, undefined, this.options.nimiText === undefined ? environment : {
+        ...Object.fromEntries(Object.entries(environment).filter(([name]) => !name.startsWith('NIMI_'))),
         DSH_NIMI_TEXT: '1',
       }),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     })
     this.child = child
-    const nimi = this.nimiText === undefined ? undefined : serveNimiText(child, this.nimiText, this.nimiModelInfo)
-    const ecosystem = this.nimiEcosystem === undefined ? undefined : serveNimiEcosystem(child, this.nimiEcosystem)
+    const nimi = this.options.nimiText === undefined ? undefined : serveNimiText(child, this.options.nimiText, this.options.nimiModelInfo)
+    const ecosystem = this.options.nimiEcosystem === undefined ? undefined : serveNimiEcosystem(child, this.options.nimiEcosystem)
     this.nimiTextBridge = nimi
     this.nimiEcosystemBridge = ecosystem
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
     child.stdout?.pipe(process.stdout)
+    const receivers = channels.map(channel => channel.attach(child, {
+      fail: (error) => { this.fail(error) },
+      stopping: () => this.stopping,
+    }))
     child.on('message', (message: unknown) => {
       if (nimi?.receive(message) || ecosystem?.receive(message)) return
       if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'plugin-operation') {
         const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
         if (record !== undefined && record.runId === this.runId) {
-          try { this.onPluginOperation?.(record) }
+          try { this.options.onPluginOperation?.(record) }
           catch (_error) {
             // Diagnostic persistence cannot invalidate the Host's business IPC channel.
             console.error('desktop plugin operation diagnostic sink failed')
@@ -299,6 +335,7 @@ export class DesktopHostProcess {
         }
         return
       }
+      if (receivers.some(receive => receive(message))) return
       if (!isDesktopHostEvent(message)) {
         this.fail(new Error('dsh desktop host sent an invalid IPC event'))
         child.kill('SIGTERM')
@@ -322,7 +359,7 @@ export class DesktopHostProcess {
           child.kill('SIGTERM')
         })
       }
-      else if (message.type === 'platform-session') this.onPlatformSession?.(message.session)
+      else if (message.type === 'platform-session') this.options.onPlatformSession?.(message.session)
       else if (message.type === 'shutdown-complete') {
         if (this.stopping) this.shutdownCompleted = true
         else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
@@ -436,7 +473,7 @@ export class DesktopHostProcess {
     this.nimiTextBridge = undefined
     this.nimiEcosystemBridge?.dispose()
     this.nimiEcosystemBridge = undefined
-    this.onPlatformSession?.(null)
+    this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, (error) => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
     const graceful = await exitsWithin(exited, 10_000)
@@ -460,13 +497,13 @@ export class DesktopHostProcess {
     this.nimiEcosystemBridge?.dispose()
     this.nimiEcosystemBridge = undefined
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
-    this.onPlatformSession?.(null)
+    this.options.onPlatformSession?.(null)
     this.readyReject(error)
     for (const request of this.controlRequests.values()) request.reject(error)
     this.controlRequests.clear()
     if (!this.failureReported && !this.stopping) {
       this.failureReported = true
-      try { this.onFailure?.(error) } catch (listenerError) {
+      try { this.options.onFailure?.(error) } catch (listenerError) {
         console.error('desktop host failure listener failed', listenerError)
       }
     }
