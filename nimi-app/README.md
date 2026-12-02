@@ -23,7 +23,7 @@ On macOS arm64, the first development session returned the requested response an
 
 The DSH development App wrote and read back a real workspace file. A stopped foreground shell command left its delayed marker absent. Both in-process delegation tools completed model-backed child tasks. A second development registration started with its own default workspace under its Nimi storage namespace and displayed an empty session list.
 
-For local macOS development the App and Worker use Kit `0.24.0-rc.15.scope.1` with its matching native carrier and source Runtime. The Host observes the active account's session lifetime. On sign-out the old workspace and previews close, then the Worker exits. Resume the same development registration after signing in to load the current account's history and drafts.
+For local macOS development the App and Worker use Kit `0.24.0-rc.31` with its matching native carrier and source Runtime. The Host observes the active account's session lifetime. On sign-out the old workspace and previews close, then the Worker exits. Resume the same development registration after signing in to load the current account's history and drafts.
 
 Each desktop workspace load reads the current plugin scripts from its authenticated Worker. Imported thinking stays in the history view. Requests to Nimi retain the other source’s public answer and paired tool results, while reasoning replay belongs to the route that produced it.
 

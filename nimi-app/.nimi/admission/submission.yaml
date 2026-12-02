@@ -4,7 +4,7 @@ version: 0.2.3
 profile: standalone
 npm_package_name: nimi-dsh
 cargo_package_name: nimi-dsh-shell
-tauri_identifier: ai.nimi.apps.ai.nimi.dsh
+native_bundle_identifier: ai.nimi.apps.ai.nimi.dsh
 package_author: DeepSeek Harness contributors and Nimi Platform
 submission_role: developer-submitted-input
 capability_contract_refs:

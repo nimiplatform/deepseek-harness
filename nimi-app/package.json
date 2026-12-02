@@ -27,8 +27,8 @@
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@nimiplatform/sdk": "^0.24.0-rc.10",
-    "@nimiplatform/kit": "^0.24.0-rc.16"
+    "@nimiplatform/sdk": "^0.24.0-rc.19",
+    "@nimiplatform/kit": "^0.24.0-rc.31"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
@@ -39,7 +39,7 @@
     "tailwindcss": "^4.3.3",
     "vite": "^8.3.8",
     "typescript": "^6.0.3",
-    "@nimiplatform/app-tools": "^0.16.0-rc.12",
-    "@nimiplatform/nimi-coding": "0.7.0"
+    "@nimiplatform/app-tools": "^0.16.0-rc.36",
+    "@nimiplatform/nimi-coding": "0.7.1"
   }
 }
