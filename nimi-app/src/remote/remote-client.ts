@@ -113,17 +113,15 @@ export class RemoteHarnessClient {
     private readonly scopeSignal: AbortSignal,
   ) {}
 
-  static async discover(client: NimiAppRuntimeClient): Promise<RemoteTargetInfo | null> {
+  static async discover(client: NimiAppRuntimeClient): Promise<readonly RemoteTargetInfo[]> {
     const catalog = await client.integration.listCatalog();
-    const target = catalog.find(t => t.integrationId === DSH_REMOTE_INTEGRATION_ID);
-    if (!target) return null;
-    return {
+    return catalog.filter(t => t.integrationId === DSH_REMOTE_INTEGRATION_ID && t.available).map(target => ({
       targetRef: target.targetRef,
       integrationId: target.integrationId,
       displayName: target.displayName || 'Nimi DSH',
       available: target.available,
       permittedOperations: target.permittedOperations,
-    };
+    }));
   }
 
   private async call<T>(

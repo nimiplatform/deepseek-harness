@@ -1,7 +1,7 @@
 packages: []
 
 overrides:
-  '@nimiplatform/sdk': file:../../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-sdk-0.24.0-rc.19.tgz
-  '@nimiplatform/kit': file:../../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-kit-0.24.0-rc.31.tgz
-  '@nimiplatform/app-tools': file:../../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-app-tools-0.16.0-rc.36.tgz
-  '@nimiplatform/kit-protected-local-darwin-arm64': file:../../../../nimi/.nimi/local/pc-wave-tarballs/nimiplatform-kit-protected-local-darwin-arm64-0.24.0-rc.31.tgz
+  '@nimiplatform/sdk': file:../../../../nimi/.nimi/local/pc-wave-tarballs/web-1b-stream-r6/nimiplatform-sdk-0.24.0-rc.19.tgz
+  '@nimiplatform/kit': file:../../../../nimi/.nimi/local/pc-wave-tarballs/web-1b-provider-cas-r7/nimiplatform-kit-0.24.0-rc.31.tgz
+  '@nimiplatform/app-tools': file:../../../../nimi/.nimi/local/pc-wave-tarballs/web-1b-server-11f9e0e7/nimiplatform-app-tools-0.16.0-rc.36.tgz
+  '@nimiplatform/kit-protected-local-darwin-arm64': file:../../../../nimi/.nimi/local/pc-wave-tarballs/web-1b-c095cf051/nimiplatform-kit-protected-local-darwin-arm64-0.24.0-rc.31.tgz

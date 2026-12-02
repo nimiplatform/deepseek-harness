@@ -69,7 +69,7 @@ const COPY: Record<RemoteLocale, Record<string, string>> = {
     feedbackPlaceholder: '可选：补充给 Agent 的审批说明…',
     promptPlaceholder: '向桌面端 Nimi DSH 发送指令…（Ctrl/Cmd+Enter 发送）',
     noTargetTitle: '未发现桌面端 Nimi DSH 服务',
-    noTargetBody: '请保持桌面端 Nimi DSH 运行，并在 Nimi Home 中为本应用授权「Nimi DSH」(ai.nimi.dsh.sessions) 集成访问权限后点击刷新。',
+    noTargetBody: '在主电脑打开 Nimi DSH，然后在 Nimi Home 的「集成」中允许此 Web 应用访问 Nimi DSH 会话，再刷新此页。',
     noSessionSelected: '请选择左侧会话或新建一个会话以开始远程协作。',
     emptyHistory: '暂无消息记录。在下方输入指令即可驱动桌面端会话。',
     emptyFiles: '该目录下暂无文件。',
@@ -85,6 +85,11 @@ const COPY: Record<RemoteLocale, Record<string, string>> = {
   },
 };
 
+function stageLabel(stage: string, language: RemoteLocale) {
+  const labels: Record<string, [string, string]> = { idle: ['Ready', '就绪'], queued: ['Queued', '排队中'], placed: ['Sent', '已发送'], generating: ['Writing', '正在生成'], waiting: ['Waiting', '等待确认'], tools: ['Working', '执行中'], done: ['Completed', '已完成'], unanswered: ['No reply', '未收到回答'] };
+  return labels[stage]?.[language === 'zh' ? 1 : 0] ?? stage;
+}
+
 function formatBytes(bytes?: number): string {
   if (bytes === undefined) return '';
   if (bytes < 1024) return `${bytes} B`;
@@ -96,12 +101,79 @@ export function RemoteCompanionApp({
   scope,
   language,
 }: {
-  readonly scope: NimiAppScope;
+  readonly scope: NimiAppScope | null;
   readonly language: RemoteLocale;
 }) {
   const t = useCallback((key: string) => COPY[language][key] ?? key, [language]);
   const [target, setTarget] = useState<RemoteTargetInfo | null>(null);
+  const [targets, setTargets] = useState<readonly RemoteTargetInfo[]>([]);
+  const [verifiedScope, setVerifiedScope] = useState<NimiAppScope | null>(null);
   const [discovering, setDiscovering] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const discover = useCallback(async () => {
+    if (!scope) return;
+    setDiscovering(true);
+    setError(null);
+    try {
+      const found = await RemoteHarnessClient.discover(scope.client);
+      if (scope.signal.aborted) return;
+      setTargets(found);
+      setTarget(previous => {
+        if (previous) return found.find(item => item.targetRef === previous.targetRef) ?? null;
+        return found.length === 1 ? found[0] ?? null : null;
+      });
+      setVerifiedScope(scope);
+    } catch (err) {
+      if (!scope.signal.aborted) { setError(err instanceof Error ? err.message : String(err)); setVerifiedScope(null); }
+    } finally {
+      if (!scope.signal.aborted) setDiscovering(false);
+    }
+  }, [scope]);
+
+  useEffect(() => {
+    void discover();
+  }, [discover]);
+
+  if (discovering && !target && scope) {
+    return <div className="rc-empty">{language === 'zh' ? '正在查找桌面端…' : 'Finding your desktop…'}</div>;
+  }
+
+  if (!target) {
+    return (
+      <div className="rc-empty">
+        {targets.length > 0 ? <label>
+          {language === 'zh' ? '选择桌面端' : 'Choose a desktop'}
+          <select defaultValue="" onChange={event => {
+            const selected = targets.find(item => item.targetRef === event.target.value);
+            if (selected) setTarget(selected);
+          }}>
+            <option value="">—</option>
+            {targets.map(item => <option key={item.targetRef} value={item.targetRef}>{item.displayName} · {item.targetRef.slice(-8)}</option>)}
+          </select>
+        </label> : <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{t('noTargetTitle')}</h2>}
+        {targets.length === 0 && <p style={{ maxWidth: 460, margin: '0 auto 16px' }}>{t('noTargetBody')}</p>}
+        {error && <p style={{ color: 'var(--rc-danger)', marginBottom: 12 }}>{error}</p>}
+        <button type="button" className="rc-btn rc-btn-primary" disabled={!scope} onClick={() => { void discover(); }}>
+          {t('refresh')}
+        </button>
+      </div>
+    );
+  }
+
+  return <>
+    {error && scope && <div className="rc-offline" role="alert">
+      {error} <button type="button" className="rc-btn" onClick={() => void discover()}>{t('refresh')}</button>
+    </div>}
+    <SessionWorkspace key={target.targetRef} scope={scope === verifiedScope ? scope : null} language={language} target={target} />
+  </>;
+}
+
+function SessionWorkspace({ scope, language, target }: {
+  readonly scope: NimiAppScope | null;
+  readonly language: RemoteLocale;
+  readonly target: RemoteTargetInfo;
+}) {
+  const t = useCallback((key: string) => COPY[language][key] ?? key, [language]);
   const [error, setError] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
@@ -113,7 +185,10 @@ export function RemoteCompanionApp({
   const [decisionFeedback, setDecisionFeedback] = useState('');
   const [resolvingDecision, setResolvingDecision] = useState(false);
 
-  const [promptText, setPromptText] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const draftKey = selectedId ?? '';
+  const promptText = drafts[draftKey] ?? '';
+  const setPromptText = (value: string) => setDrafts(previous => ({ ...previous, [draftKey]: value }));
   const [sending, setSending] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
   const [receiptPath, setReceiptPath] = useState<string | null>(null);
@@ -128,61 +203,45 @@ export function RemoteCompanionApp({
   const [folder, setFolder] = useState('');
   const [files, setFiles] = useState<readonly RemoteWorkspaceFile[]>([]);
   const [transferBusy, setTransferBusy] = useState(false);
-  const [mobileShowSidebar, setMobileShowSidebar] = useState(true);
+  const [mobileShowSidebar, setMobileShowSidebar] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const harness = useMemo(
-    () => (target ? new RemoteHarnessClient(scope.client, target.targetRef, scope.signal) : null),
-    [scope.client, scope.signal, target],
+    () => (scope ? new RemoteHarnessClient(scope.client, target.targetRef, scope.signal) : null),
+    [scope, target],
   );
 
-  const discover = useCallback(async () => {
-    setDiscovering(true);
-    setError(null);
-    try {
-      const found = await RemoteHarnessClient.discover(scope.client);
-      setTarget(found);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setDiscovering(false);
-    }
-  }, [scope.client]);
-
-  useEffect(() => {
-    void discover();
-  }, [discover]);
-
+  const permits = (operation: string) => !!harness && Boolean(target?.permittedOperations.includes(operation));
   const refreshSessions = useCallback(async () => {
-    if (!harness) return;
+    if (!harness || !target?.permittedOperations.includes('session.list')) return;
     try {
       const res = await harness.listSessions();
       setSessions(res.sessions);
-      setSelectedId(prev => prev ?? res.sessions[0]?.id ?? null);
+      setSelectedId(prev => res.sessions.some(item => item.id === prev) ? prev : res.sessions[0]?.id ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [harness]);
+  }, [harness, target]);
 
   const refreshHistory = useCallback(async (sessionId: string) => {
-    if (!harness) return;
+    if (!harness || !target?.permittedOperations.includes('session.getHistory')) return;
     try {
       const res = await harness.getHistory(sessionId);
       setEntries(res.entries);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [harness]);
+  }, [harness, target]);
 
   const refreshDecision = useCallback(async (sessionId: string) => {
-    if (!harness) return;
+    if (!harness || !target?.permittedOperations.includes('session.reviewDecision')) return;
     try {
       const review = await harness.reviewDecision(sessionId);
       setDecision(review);
     } catch {
       // Non-fatal while polling.
     }
-  }, [harness]);
+  }, [harness, target]);
 
   const refreshFiles = useCallback(async (sessionId: string, nextFolder: string) => {
     if (!harness) return;
@@ -199,7 +258,7 @@ export function RemoteCompanionApp({
   }, [harness, refreshSessions]);
 
   useEffect(() => {
-    if (!harness || !selectedId || !target) return;
+    if (!scope || !harness || !selectedId || !target) return;
     const abort = new AbortController();
     const signal = AbortSignal.any([abort.signal, scope.signal]);
     setProgress(null);
@@ -257,7 +316,7 @@ export function RemoteCompanionApp({
     })();
 
     let lastStage: RemoteProgressSnapshot['stage'] | null = null;
-    const off = harness.subscribeProgress(selectedId, (snap) => {
+    const off = target.permittedOperations.includes('session.observeProgress') ? harness.subscribeProgress(selectedId, (snap) => {
       setProgress(snap);
       if (snap.hasPendingDecision || snap.stage === 'waiting') {
         void refreshDecision(selectedId);
@@ -278,13 +337,13 @@ export function RemoteCompanionApp({
         void refreshSessions();
       }
       lastStage = snap.stage;
-    }, abort.signal);
+    }, abort.signal) : () => {};
 
     return () => {
       abort.abort();
       off();
     };
-  }, [harness, scope.client.storage, scope.signal, selectedId, target, filesOpen, refreshHistory, refreshDecision, refreshFiles, refreshSessions]);
+  }, [harness, scope, selectedId, target, filesOpen, refreshHistory, refreshDecision, refreshFiles, refreshSessions]);
 
   const handleCreateSession = async () => {
     if (!harness) return;
@@ -301,7 +360,7 @@ export function RemoteCompanionApp({
   };
 
   const handleSubmit = async (isRetry = false) => {
-    if (!harness || !selectedId || !target) return;
+    if (!scope || !harness || !selectedId || !target || !permits('session.submit') || sending) return;
     const text = isRetry && failedText ? failedText : promptText.trim();
     if (!text) return;
     setSending(true);
@@ -394,34 +453,18 @@ export function RemoteCompanionApp({
     }
   };
 
-  if (discovering) {
-    return <div className="rc-empty">Connecting to Nimi DSH…</div>;
-  }
-
-  if (!target) {
-    return (
-      <div className="rc-empty">
-        <h2 style={{ margin: '0 0 8px', fontSize: 18 }}>{t('noTargetTitle')}</h2>
-        <p style={{ maxWidth: 460, margin: '0 auto 16px' }}>{t('noTargetBody')}</p>
-        {error && <p style={{ color: 'var(--rc-danger)', marginBottom: 12 }}>{error}</p>}
-        <button type="button" className="rc-btn rc-btn-primary" onClick={() => { void discover(); }}>
-          {t('refresh')}
-        </button>
-      </div>
-    );
-  }
-
   const activeSession = sessions.find(s => s.id === selectedId) ?? null;
   const isRunning = progress !== null && ['queued', 'placed', 'generating', 'tools', 'waiting'].includes(progress.stage);
 
-  return (
-    <div className="rc-workspace" data-files-open={filesOpen ? 'true' : 'false'}>
+  return (<>
+    {!scope && <p className="rc-offline" role="status">{language === 'zh' ? '桌面连接已中断。你可以继续编辑草稿，重新连接后再发送。' : 'Desktop connection lost. Keep editing your draft and send it after reconnecting.'}</p>}
+    <div className="rc-workspace" data-mobile-list={mobileShowSidebar || !selectedId} data-files-open={filesOpen ? 'true' : 'false'}>
       <aside className="rc-sidebar" data-hidden-mobile={!mobileShowSidebar && selectedId ? 'true' : 'false'}>
         <div className="rc-sidebar-top">
           <strong style={{ fontSize: 14 }}>{t('sessions')}</strong>
           <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" className="rc-btn" onClick={() => { void refreshSessions(); }}>{t('refresh')}</button>
-            <button type="button" className="rc-btn rc-btn-primary" onClick={() => { void handleCreateSession(); }}>
+            <button type="button" className="rc-btn" disabled={!permits('session.list')} onClick={() => { void refreshSessions(); }}>{t('refresh')}</button>
+            <button type="button" className="rc-btn rc-btn-primary" disabled={!permits('session.create')} onClick={() => { void handleCreateSession(); }}>
               + {t('newSession')}
             </button>
           </div>
@@ -462,7 +505,7 @@ export function RemoteCompanionApp({
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                 <button
                   type="button"
-                  className="rc-btn"
+                  className="rc-btn rc-mobile-nav"
                   onClick={() => { setMobileShowSidebar(v => !v); }}
                 >
                   {t('backToSessions')}
@@ -472,7 +515,7 @@ export function RemoteCompanionApp({
                 </strong>
                 {progress && (
                   <span className="rc-badge" data-tone={progress.stage === 'waiting' ? 'waiting' : isRunning ? 'running' : 'ready'}>
-                    {progress.activeTool ? `${t('runningTool')}: ${progress.activeTool}` : progress.stage}
+                    {progress.activeTool ? `${t('runningTool')}: ${progress.activeTool}` : stageLabel(progress.stage, language)}
                   </span>
                 )}
               </div>
@@ -480,6 +523,7 @@ export function RemoteCompanionApp({
                 <button
                   type="button"
                   className="rc-btn"
+                  disabled={!permits('session.listFiles')}
                   onClick={() => {
                     const next = !filesOpen;
                     setFilesOpen(next);
@@ -518,6 +562,7 @@ export function RemoteCompanionApp({
                         : 'rc-msg-assistant'
                   }`}
                 >
+                  {entry.role !== 'tool' && <span className="rc-speaker">{entry.role === 'user' ? (language === 'zh' ? '你' : 'You') : 'Nimi DSH'}</span>}
                   {entry.role === 'tool' && (
                     <div style={{ fontWeight: 600, marginBottom: 4, color: entry.toolFailure ? 'var(--rc-danger)' : 'var(--rc-text-muted)' }}>
                       {entry.toolName ?? 'tool'}{entry.toolFailure ? ' (failed)' : ''}
@@ -587,7 +632,7 @@ export function RemoteCompanionApp({
                     <button
                       type="button"
                       className="rc-btn rc-btn-danger"
-                      disabled={resolvingDecision}
+                      disabled={!permits('session.resolveDecision') || resolvingDecision}
                       onClick={() => { void handleResolveDecision(false); }}
                     >
                       {t('deny')}
@@ -595,7 +640,7 @@ export function RemoteCompanionApp({
                     <button
                       type="button"
                       className="rc-btn rc-btn-primary"
-                      disabled={resolvingDecision}
+                      disabled={!permits('session.resolveDecision') || resolvingDecision}
                       onClick={() => { void handleResolveDecision(true); }}
                     >
                       {t('approve')}
@@ -632,26 +677,26 @@ export function RemoteCompanionApp({
                 <button
                   type="button"
                   className="rc-btn"
-                  disabled={transferBusy}
+                  disabled={!permits('session.importAttachment') || transferBusy}
                   onClick={() => { uploadInputRef.current?.click(); }}
                 >
                   {transferBusy ? t('uploading') : t('upload')}
                 </button>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {failedText && !sending && (
-                    <button type="button" className="rc-btn" onClick={() => { void handleSubmit(true); }}>
+                    <button type="button" className="rc-btn" disabled={!permits('session.submit')} onClick={() => { void handleSubmit(true); }}>
                       {t('retrySend')}
                     </button>
                   )}
                   {isRunning && activeRequestId && (
-                    <button type="button" className="rc-btn rc-btn-danger" onClick={() => { void handleStop(); }}>
+                    <button type="button" className="rc-btn rc-btn-danger" disabled={!permits('session.stopInput')} onClick={() => { void handleStop(); }}>
                       {t('stop')}
                     </button>
                   )}
                   <button
                     type="button"
                     className="rc-btn rc-btn-primary"
-                    disabled={sending || !promptText.trim()}
+                    disabled={!permits('session.submit') || sending || !promptText.trim()}
                     onClick={() => { void handleSubmit(false); }}
                   >
                     {t('send')}
@@ -684,7 +729,7 @@ export function RemoteCompanionApp({
               <button
                 type="button"
                 className="rc-btn"
-                disabled={transferBusy}
+                disabled={!permits('session.importAttachment') || transferBusy}
                 onClick={() => { uploadInputRef.current?.click(); }}
               >
                 {t('upload')}
@@ -722,7 +767,7 @@ export function RemoteCompanionApp({
                   <button
                     type="button"
                     className="rc-btn"
-                    disabled={transferBusy}
+                    disabled={!permits('session.downloadResult') || transferBusy}
                     onClick={() => { void handleDownload(item); }}
                   >
                     {t('download')}
@@ -733,6 +778,6 @@ export function RemoteCompanionApp({
           </div>
         </aside>
       )}
-    </div>
+    </div></>
   );
 }

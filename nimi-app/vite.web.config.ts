@@ -7,9 +7,6 @@ import { nimiWebViteConfig } from '@nimiplatform/app-tools/web';
 export default defineConfig(({ command, mode }) => {
   const loaded = { ...loadEnv(mode, import.meta.dirname, ''), ...process.env };
   const release = mode === 'web-release';
-  const env = !release && !loaded.NIMI_DEV_REALM
-    ? { ...loaded, NIMI_DEV_REALM: 'local' }
-    : loaded;
 
   return mergeConfig({
     root: resolve(import.meta.dirname, 'web'),
@@ -28,8 +25,9 @@ export default defineConfig(({ command, mode }) => {
     },
   }, nimiWebViteConfig({
     root: import.meta.dirname,
-    env,
+    env: loaded,
     serve: command === 'serve',
     release,
+    credentialMode: 'same-origin-cookie',
   }));
 });
