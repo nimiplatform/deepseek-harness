@@ -38,6 +38,7 @@ const LOG_TAG = '[speech-to-text-deepseek]'
  * @param config - validated deployment configuration.
  */
 export function apply(ctx: Context, config: Config): void {
+  if (process.env.DSH_NIMI_TEXT === '1') throw new Error('Select a speech model in Nimi Home for this desktop.')
   const options = resolveOptions(config)
   const readiness = new CloudReadiness(() => inspect(ctx))
   ctx.effect(() => () => { readiness.dispose() }, 'speech-to-text-deepseek: readiness')

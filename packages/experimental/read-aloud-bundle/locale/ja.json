@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "読み上げ",
-    "description": "DeepSeek アカウントまたは API Key で、DeepSeek のクラウド音声合成によりアシスタントの返信を読み上げます。合成は文字数に応じて課金されます。",
+    "description": "デスクトップアプリに設定した音声合成サービスで、完了した応答を読み上げます。",
     "detail": "docs/DETAIL.md"
   }
 }

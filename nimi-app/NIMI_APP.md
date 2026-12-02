@@ -33,6 +33,7 @@ When Nimi DSH Desktop is running on your primary PC and authorized in Nimi Home 
 - **Continue a Nimi Home Chat**: Export a conversation in Nimi Home (`nimi.home-chat.v1`) and import it under **Settings → Nimi account**. Re-importing the same export reopens the existing DSH session.
 - **Home Activity**: When a session needs approval, finishes a turn, or encounters an error, Nimi DSH posts a status item to **Nimi Home Activity** so you can jump straight back to that session.
 - **Audio Transcription**: When an `audio.transcribe` model is configured under **Settings → Nimi models & access**, the agent can transcribe workspace audio files through Nimi Runtime.
+- **Voice input and read-aloud**: Set up the transcription and speech synthesis models under **Settings → Model configuration**. Enable **Voice input** or **Read aloud** in **Plugins**. For read-aloud, enter a preset voice ID supported by the selected model and press Enter. Use Preview to hear it. Each segment begins playing once the model has returned its audio.
 
 ## Data & Privacy
 

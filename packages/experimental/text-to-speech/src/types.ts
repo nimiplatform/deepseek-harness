@@ -19,7 +19,9 @@ export interface SynthesisProviderInfo {
   readonly audio: SynthesisAudioFormat
   /** Longest text, in UTF-16 code units, that one synthesis call accepts. */
   readonly maxCharacters: number
-  /** Ids of the voices the provider speaks with, in menu order; never empty, and the first is its default. */
+  /** Ids of the voices the provider speaks with, in menu order; empty for user-entered presets, otherwise the first is its default. */
+  /** The provider accepts a preset identifier entered by the user. */
+  readonly acceptsPresetName?: true
   readonly voices: readonly string[]
 }
 

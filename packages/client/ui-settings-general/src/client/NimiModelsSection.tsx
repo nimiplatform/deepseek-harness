@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
   NimiDesktopAiConfigCloudConnectorOption,
   NimiDesktopAiConfigCloudTargetOption,
@@ -17,7 +17,7 @@ import type {
 } from '../types.ts'
 import css from './NimiSection.module.css'
 
-const MANAGED_CAPABILITIES = ['text.generate', 'audio.transcribe'] as const
+const MANAGED_CAPABILITIES = ['text.generate', 'audio.transcribe', 'audio.synthesize'] as const
 type ManagedCapability = (typeof MANAGED_CAPABILITIES)[number]
 
 interface CapabilityDraft {
@@ -210,10 +210,12 @@ export function NimiModelsSection({
   const [drafts, setDrafts] = useState<Record<ManagedCapability, CapabilityDraft>>({
     'text.generate': emptyDraft(),
     'audio.transcribe': emptyDraft(),
+    'audio.synthesize': emptyDraft(),
   })
   const [options, setOptions] = useState<Record<ManagedCapability, CapabilityOptions>>({
     'text.generate': emptyOptions(),
     'audio.transcribe': emptyOptions(),
+    'audio.synthesize': emptyOptions(),
   })
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -225,6 +227,7 @@ export function NimiModelsSection({
   const [targetFilter, setTargetFilter] = useState<Record<ManagedCapability, string>>({
     'text.generate': '',
     'audio.transcribe': '',
+    'audio.synthesize': '',
   })
 
   const loadCloudTargets = useCallback(async (capability: ManagedCapability, connectorRef: string) => {
@@ -253,11 +256,13 @@ export function NimiModelsSection({
       const nextDrafts: Record<ManagedCapability, CapabilityDraft> = {
         'text.generate': draftFromSnapshot(snap, 'text.generate'),
         'audio.transcribe': draftFromSnapshot(snap, 'audio.transcribe'),
+        'audio.synthesize': draftFromSnapshot(snap, 'audio.synthesize'),
       }
 
       const nextOptions: Record<ManagedCapability, CapabilityOptions> = {
         'text.generate': emptyOptions(),
         'audio.transcribe': emptyOptions(),
+        'audio.synthesize': emptyOptions(),
       }
       await Promise.all(MANAGED_CAPABILITIES.map(async (capability) => {
         const [locals, connectors] = await Promise.all([
@@ -525,7 +530,7 @@ export function NimiModelsSection({
             : 'error'
         const title = capability === 'text.generate'
           ? t('nimi.models.capTextGenerate')
-          : t('nimi.models.capAudioTranscribe')
+          : capability === 'audio.transcribe' ? t('nimi.models.capAudioTranscribe') : t('nimi.models.capAudioSynthesize')
         const activeTargetSummary = effective?.resource?.oneofKind === 'cloud'
           ? `${effective.resource.cloud.connector.label} · ${effective.resource.cloud.target.label}`
           : effective?.resource?.oneofKind === 'local'

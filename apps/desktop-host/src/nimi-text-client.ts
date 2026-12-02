@@ -91,7 +91,11 @@ export type NimiAudioTranscriptionResult = {
   readonly segments?: readonly unknown[]
 }
 
+type SpeechCapability = 'audio.transcribe' | 'audio.synthesize'
+
 type Reply = {
+  route?: 'local' | 'cloud' | null
+  audio?: { data: string; mimeType: string }
   choices?: readonly NimiModelChoice[]
   routeCatalog?: NimiRouteCatalog
   ensured?: NimiEnsureRouteResult
@@ -208,6 +212,8 @@ export async function readNimiModelInfo(signal?: AbortSignal, configRef?: string
 }
 
 type HostRequest =
+  | { operation: 'speech-route'; capability: SpeechCapability }
+  | { operation: 'synthesize-audio'; prompt: string; voice: string }
   | { operation: 'model-info'; configRef?: string }
   | { operation: 'model-list' }
   | { operation: 'route-catalog' }
@@ -228,7 +234,7 @@ async function callHost(request: HostRequest, signal?: AbortSignal): Promise<Rep
     }
     const fail = (error: unknown) => { cleanup(); reject(error) }
     const abort = () => {
-      if (request.operation === 'transcribe-audio' && process.connected) {
+      if ((request.operation === 'transcribe-audio' || request.operation === 'synthesize-audio') && process.connected) {
         process.send?.({ type: 'nimi-text', id, operation: 'close' }, () => undefined)
       }
       fail(signal?.reason)
@@ -294,4 +300,19 @@ export async function* streamNimiText(input: NimiLocalAppTextTurnInput, signal?:
     signal?.removeEventListener('abort', abort)
     if (process.connected) process.send?.({ type: 'nimi-text', id, operation: 'close' }, () => undefined)
   }
+}
+
+/** Read the configured speech route before exposing the provider in the desktop UI. */
+export async function nimiSpeechLocation(capability: SpeechCapability) {
+  const reply = await callHost({ operation: 'speech-route', capability })
+  if (reply.error) throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_SPEECH_ROUTE_FAILED'))
+  return reply.route === 'local' ? 'host-local' : reply.route
+}
+
+/** Retrieve the completed speech job's audio through the authenticated Desktop Host. */
+export async function synthesizeNimiAudio(prompt: string, voice: string, signal: AbortSignal) {
+  const reply = await callHost({ operation: 'synthesize-audio', prompt, voice }, signal)
+  if (reply.error) throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_SPEECH_SYNTHESIS_FAILED'))
+  if (!reply.audio) throw new Error('Nimi returned no speech audio.')
+  return { bytes: Buffer.from(reply.audio.data, 'base64'), mimeType: reply.audio.mimeType }
 }

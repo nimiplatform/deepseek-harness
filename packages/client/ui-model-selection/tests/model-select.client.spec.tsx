@@ -1177,7 +1177,7 @@ it('filters Nimi Cloud, Local, and Saved groups and resolves legacy hashed Nimi 
   ]
   const legacyCurrent = { provider: 'nimi', model: `config.main.${'a'.repeat(64)}` }
   const directory = createSnapshotStore<ModelDirectoryState>(state({ current: legacyCurrent, groups }))
-  render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={directory} load={vi.fn()}
+  render(<ModelSelect {...responsiveHooks()} renderSlot={renderLabel} locked={false} available directory={directory} load={vi.fn()}
     resolveText={resolveText} select={vi.fn(async () => ({ ok: true as const, value: undefined }))} t={t} />)
 
   // Legacy hashed ID resolves cleanly to Default instead of showing fallback "请选择模型"

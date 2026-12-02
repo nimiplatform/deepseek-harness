@@ -31,7 +31,8 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-workspace": "workspace:*",
     "@deepseek-ai/dsh-plugin-manager": "workspace:*",
-    "@deepseek-ai/dsh-shared-texture": "workspace:*"
+    "@deepseek-ai/dsh-shared-texture": "workspace:*",
+    "@audio/decode-mp3": "1.3.1"
   },
   "devDependencies": {
     "@nimiplatform/sdk": "0.24.0-rc.10",
@@ -49,6 +50,8 @@
     "@deepseek-ai/dsh-util-workspace-path": "workspace:*",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-tool-registry-native": "workspace:*",
-    "@deepseek-ai/dsh-api-workspace-files": "workspace:*"
+    "@deepseek-ai/dsh-api-workspace-files": "workspace:*",
+    "@deepseek-ai/dsh-experimental-speech-to-text": "workspace:*",
+    "@deepseek-ai/dsh-text-to-speech": "workspace:*"
   }
 }

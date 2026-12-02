@@ -10,6 +10,7 @@ submission_role: developer-submitted-input
 capability_contract_refs:
   - text.generate
   - audio.transcribe
+  - audio.synthesize
 required_standardized_feature_refs: []
 storage_policy:
   kind: app-owned-os-storage

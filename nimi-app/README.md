@@ -7,7 +7,7 @@ kind: package-reference
 
 English | [中文](README.zh.md)
 
-The Nimi App project adopts the DeepSeek Harness desktop product from upstream version `0.2.2-rc.3`. DSH owns the Electron build, desktop UI, plugins and RunAsNode worker. App Tools owns the Nimi declaration and installable archive. The two projects retain their respective pnpm versions and use the same SDK and Kit candidates.
+The Nimi App project adopts the DeepSeek Harness desktop product from upstream release `dsh-v0.2.3-alpha.3` (`841f76d3c519`). DSH owns the Electron build, desktop UI, plugins and RunAsNode worker. App Tools owns the Nimi declaration and installable archive. The two projects retain their respective pnpm versions and use the same SDK and Kit candidates.
 
 `pnpm install --frozen-lockfile` installs the pinned local platform packages. After editing App declarations, run `pnpm exec nimi-app sync` and `pnpm exec nimi-app check`. Run `pnpm exec nimi-app test` for the adapter checks.
 

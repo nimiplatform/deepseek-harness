@@ -18,6 +18,7 @@ export const inject = ['speechToText', 'subprocess']
  * @param config - validated runtime configuration.
  */
 export function apply(ctx: Context, config: Config): void {
+  if (process.env.DSH_NIMI_TEXT === '1') throw new Error('Select a speech model in Nimi Home for this desktop.')
   for (const path of [config.dataRoot, config.modelDirectory, config.vadModelPath]) {
     if (path !== undefined && !isAbsolute(path)) throw new Error(`SenseVoice paths must be absolute: ${path}`)
   }

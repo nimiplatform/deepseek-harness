@@ -470,10 +470,57 @@ export function createNimiModelCatalog(service: ConfigService) {
         modelInfo: modelInfo(createdSnapshot),
       }
     },
+    async speechRoute(capability: 'audio.synthesize' | 'audio.transcribe') {
+      const snapshot = await service.get({ includeRecords: true })
+      const target = snapshot.effectiveSelections.find(s => s.capabilityContract === capability && s.state === 'ready')
+      return target?.resource?.oneofKind ?? null
+    },
     async get(configRef?: string) {
       return modelInfo(await service.get(configRef ? { configRef } : { includeRecords: true }))
     },
   }
+}
+
+async function waitForSpeechJob(scenarioJobs: NimiLocalAppAIConsumptionClient['scenarioJobs'],
+  initial: Awaited<ReturnType<typeof scenarioJobs.submit>>['job'], signal: AbortSignal) {
+  let job = initial
+  const isTerminal = (status: string) =>
+    status === 'completed' || status === 'failed' || status === 'canceled' || status === 'timeout'
+
+  if (!isTerminal(job.status)) {
+    if (signal.aborted) {
+      await scenarioJobs.cancel(job.jobId, 'caller aborted')
+      signal.throwIfAborted()
+    }
+    const subscription = await scenarioJobs.subscribe(job.jobId)
+    const onAbort = () => {
+      void subscription.cancel().catch(() => undefined)
+      void scenarioJobs.cancel(job.jobId, 'caller aborted').catch(() => undefined)
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+    try {
+      for await (const event of subscription) {
+        job = event.job
+        if (isTerminal(job.status)) break
+      }
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+      await subscription.cancel().catch(() => undefined)
+    }
+    if (!isTerminal(job.status)) {
+      const latest = await scenarioJobs.get(job.jobId)
+      job = latest.job
+    }
+  }
+
+  if (job.status !== 'completed') {
+    const reasonCode = job.reasonCode || (job.status === 'canceled' ? 'AI_JOB_CANCELED' : 'AI_SPEECH_JOB_FAILED')
+    const message = job.reasonDetail || `Speech job ${job.status}.`
+    throw Object.assign(new Error(message), { reasonCode, traceId: job.traceId })
+  }
+
+  return job
 }
 
 async function runAudioTranscription(
@@ -497,39 +544,8 @@ async function runAudioTranscription(
     responseFormat: '',
     ...(input.timestamps === undefined ? {} : { timestamps: input.timestamps }),
     audioSource: { type: 'bytes', bytes: input.bytes },
-  })
-  let job = submitted.job
-  const isTerminal = (status: string) =>
-    status === 'completed' || status === 'failed' || status === 'canceled' || status === 'timeout'
-
-  if (!isTerminal(job.status)) {
-    const subscription = await scenarioJobs.subscribe(job.jobId)
-    const onAbort = () => {
-      void subscription.cancel().catch(() => undefined)
-      void scenarioJobs.cancel(job.jobId, 'caller aborted').catch(() => undefined)
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-    try {
-      for await (const event of subscription) {
-        job = event.job
-        if (isTerminal(job.status)) break
-      }
-    } finally {
-      signal.removeEventListener('abort', onAbort)
-      await subscription.cancel().catch(() => undefined)
-    }
-    if (!isTerminal(job.status)) {
-      const latest = await scenarioJobs.get(job.jobId)
-      job = latest.job
-    }
-  }
-
-  if (job.status !== 'completed') {
-    const reasonCode = job.reasonCode || (job.status === 'canceled' ? 'AI_JOB_CANCELED' : 'AI_TRANSCRIPTION_FAILED')
-    const message = job.reasonDetail || `Audio transcription ${job.status}.`
-    throw Object.assign(new Error(message), { reasonCode, traceId: job.traceId })
-  }
-
+  }, input.configRef ? { configRef: input.configRef } : undefined)
+  const job = await waitForSpeechJob(scenarioJobs, submitted.job, signal)
   const text = job.transcriptionText || job.transcription?.text || ''
   return {
     jobId: job.jobId,
@@ -620,6 +636,32 @@ export function serveNimiText(
         return true
       }
       sendFailure(id, 'NIMI_ROUTE_SELECTION_INVALID')
+      return true
+    }
+    if (operation === 'speech-route' && models && 'capability' in message
+      && (message.capability === 'audio.transcribe' || message.capability === 'audio.synthesize')) {
+      void models.speechRoute(message.capability).then(route => reply({ route }), error => reply({ error: extractNimiErrorFields(error) }))
+      return true
+    }
+    if (operation === 'synthesize-audio' && scenarioJobs) {
+      if (!('prompt' in message) || typeof message.prompt !== 'string' || !message.prompt.trim() || message.prompt.length > 5000
+        || !('voice' in message) || typeof message.voice !== 'string' || !message.voice.trim() || message.voice.length > 128) {
+        sendFailure(id, 'NIMI_SPEECH_TEXT_INVALID')
+        return true
+      }
+      const { prompt, voice } = message
+      const controller = new AbortController()
+      transcriptionAborts.set(id, controller)
+      void (async () => {
+        const submitted = await scenarioJobs.submit({ type: 'speech-synthesize', text: prompt,
+          language: '', audioFormat: '', emotion: '', voiceRef: { type: 'preset', id: voice }, timingMode: 'none', voiceRenderHints: null })
+        const job = await waitForSpeechJob(scenarioJobs, submitted.job, controller.signal)
+        controller.signal.throwIfAborted()
+        const artifact = job.artifacts.find(item => item.mimeType.startsWith('audio/'))
+        if (!artifact) throw new Error('Nimi returned no synthesized audio.')
+        const bytes = artifact.bytes.length ? artifact.bytes : (await artifacts.read(artifact.artifactId)).bytes
+        reply({ audio: { data: Buffer.from(bytes).toString('base64'), mimeType: artifact.mimeType } })
+      })().catch(error => reply({ error: extractNimiErrorFields(error) })).finally(() => transcriptionAborts.delete(id))
       return true
     }
     if (operation === 'model-info' && models) {

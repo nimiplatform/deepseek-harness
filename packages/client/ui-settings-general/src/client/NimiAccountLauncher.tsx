@@ -5,8 +5,8 @@ import {
   IconSettingsOutlineMedium,
   IconUserOutlineMedium,
   Menu,
-} from '@deepseek-ai/dsh-client-ui-primitives'
-import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { NimiDesktopHomeSection, NimiDesktopState } from '../types.ts'
 import css from './NimiAccountLauncher.module.css'

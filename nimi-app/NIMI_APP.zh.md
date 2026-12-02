@@ -33,6 +33,7 @@ Nimi DSH 基于开源项目 [DeepSeek Harness](https://github.com/deepseek-ai/de
 - **延续 Nimi Home 对话**：在 Nimi Home 导出对话（`nimi.home-chat.v1`）后，可在 **设置 → Nimi 账号** 中导入消息与草稿；重复导入同一文件会直接打开已有会话。
 - **Home 活动动态**：当会话等待审批、完成一轮回复或出现异常时，Nimi DSH 会向 **Nimi Home 活动** 发送状态更新，点击即可直达对应会话。
 - **音频转写**：配置 `audio.transcribe` 模型后，Agent 可通过 Nimi Runtime 转写工作区内的音频文件。
+- **口述与朗读**：在「设置 → 模型配置」选择语音转写和语音合成模型，再到「插件」启用「语音输入」或「语音朗读」。朗读时填写当前模型支持的预设音色 ID，按 Enter 保存，点击「试听」播放。每段语音在模型返回音频后开始播放。
 
 ## 数据与隐私
 

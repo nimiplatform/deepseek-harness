@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { allowAllAccess, bindSnapshotSelector, contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, bindSnapshotSelector, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
+import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en } from '../src/client/locales.ts'
 import { NimiAccountLauncher } from '../src/client/NimiAccountLauncher.tsx'
 import { NimiAccountSection } from '../src/client/NimiAccountSection.tsx'
@@ -27,7 +27,7 @@ const kit = {
   useSessionRetainInfo: () => undefined,
   useResource,
   useWorkspaces: unusedHook,
-  ...allowAllAccess,
+  ...allowAllAccess, ...responsiveHooks(), ...themeHooks(),
   useContextMenu: contextMenuHook(),
 }
 

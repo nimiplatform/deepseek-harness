@@ -348,3 +348,7 @@ The [shared runtime lock](scripts/primary-runtime/lock.json) records each distri
 ## First-party native packages
 
 `@deepseek-ai/node-addon-system` (and its platform packages) is built and released from this repository under BSD 3-Clause. It is listed here for completeness; it is first-party, not third-party.
+
+## Nimi Desktop speech playback
+
+The Nimi Desktop Host uses `@audio/decode-mp3` (MIT) to decode completed Runtime MP3 audio for DSH's PCM playback. Its decoder package `mpg123-decoder` uses WebAssembly and includes the mpg123 decoding library (LGPL-2.1). The upstream licenses and sources are available from [audiojs/decode](https://github.com/audiojs/decode) and [wasm-audio-decoders](https://github.com/eshaz/wasm-audio-decoders).

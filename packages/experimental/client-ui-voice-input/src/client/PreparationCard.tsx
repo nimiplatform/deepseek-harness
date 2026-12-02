@@ -152,7 +152,8 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
   const selected = selectedProvider(catalog)
   const cloud = catalog?.providers.find(provider => provider.location === 'cloud')
   // Automatic can pick the cloud provider, so its cost and guide show with Automatic as with an explicit cloud choice.
-  const cloudBilled = cloud !== undefined && (catalog?.selection.mode === 'auto' || selected?.location === 'cloud')
+  const nimi = 'dshDesktop' in window && typeof window.dshDesktop === 'object' && window.dshDesktop !== null && 'nimi' in window.dshDesktop
+  const cloudBilled = !nimi && cloud !== undefined && (catalog?.selection.mode === 'auto' || selected?.location === 'cloud')
   // Key order is the menu order: automatic detection, the UI languages, then the remaining recognition languages.
   const languageNames: Readonly<Record<string, string>> = {
     auto: props.t('auto'), zh: props.t('zh'), en: props.t('en'), ja: props.t('ja'), es: props.t('es'), fr: props.t('fr'), de: props.t('de'), ru: props.t('ru'), pt: props.t('pt'), yue: props.t('yue'), ko: props.t('ko'),
@@ -187,8 +188,8 @@ export function VoicePreparation({ useSpeechReadiness, useAccountSignIn, signIn,
       {fallback && <p className={css.metric} role="status">
         {props.t(`languageFallback.${selected.location}`, { language: languageNames[catalog.selection.language] ?? catalog.selection.language })}
       </p>}
-      <p>{props.t(selected?.location === 'cloud' ? 'cloud' : 'local')}</p>
-      {catalog.selection.mode === 'auto' && <p className={css.metric}>{props.t('selection.autoHelp')}</p>}
+      {!nimi && <p>{props.t(selected?.location === 'cloud' ? 'cloud' : 'local')}</p>}
+      {!nimi && catalog.selection.mode === 'auto' && <p className={css.metric}>{props.t('selection.autoHelp')}</p>}
       {error && <p role="alert">{props.t('failed', { message: error })}</p>}
     </div>}
     {cards.map(provider => <PreparationCard key={provider.id} provider={provider} connected={readiness.connected}

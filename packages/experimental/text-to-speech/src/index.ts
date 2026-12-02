@@ -40,7 +40,7 @@ interface Registration {
 export default class TextToSpeech extends Service {
   static Config = z.object({
     defaultProvider: z.string().min(1).required(),
-    voice: z.string().min(1).volatile(),
+    voice: z.string().volatile(),
   })
 
   private readonly providers = new Map<SynthesisProviderId, Registration>()
@@ -68,7 +68,7 @@ export default class TextToSpeech extends Service {
   register(provider: SynthesisProvider): () => Promise<void> {
     this.lifetime.signal.throwIfAborted()
     if (this.providers.has(provider.info.id)) throw new Error(`Speech synthesis provider already registered: ${provider.info.id}`)
-    if (provider.info.voices.length === 0) throw new Error(`Speech synthesis provider lists no voice: ${provider.info.id}`)
+    if (!provider.info.acceptsPresetName && provider.info.voices.length === 0) throw new Error(`Speech synthesis provider lists no voice: ${provider.info.id}`)
     const registration: Registration = { provider, lifetime: new AbortController(), calls: new Set(),
       unsubscribe: provider.availability?.subscribe(() => { this.notify() }) ?? (() => {}) }
     this.providers.set(provider.info.id, registration)
@@ -103,6 +103,7 @@ export default class TextToSpeech extends Service {
   /** The saved voice while the provider offers it, else the provider's default, as after the provider is replaced. */
   private voiceOf(provider: SynthesisProvider): string {
     const saved = this.config.voice.get()
+    if (provider.info.acceptsPresetName) return saved ?? ''
     // `register()` refused an empty list, so the first voice exists.
     return saved !== undefined && provider.info.voices.includes(saved) ? saved : provider.info.voices[0] as string
   }
@@ -118,6 +119,7 @@ export default class TextToSpeech extends Service {
 
   /** Refuse a voice that the provider does not offer; such a value cannot come from any offered choice. */
   private offered(provider: SynthesisProvider, voice: string): string {
+    if (provider.info.acceptsPresetName && voice.trim().length > 0 && voice.length <= 128) return voice.trim()
     if (!provider.info.voices.includes(voice)) throw new Error(`Speech synthesis provider ${provider.info.id} offers no voice ${voice}`)
     return voice
   }
@@ -134,7 +136,9 @@ export default class TextToSpeech extends Service {
     if (settings === undefined || entry === undefined) {
       throw new Error('Speech synthesis selection requires the settings service and a profile entry')
     }
-    await settings.update(entry, { voice: this.offered(this.selectedProvider(), patch.voice) })
+    const provider = this.selectedProvider()
+    const voice = provider.info.acceptsPresetName && !patch.voice.trim() ? '' : this.offered(provider, patch.voice)
+    await settings.update(entry, { voice })
   }
 
   /**

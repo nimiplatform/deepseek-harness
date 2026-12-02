@@ -62,6 +62,7 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
   const { useReadAloudStatus, useReader, useAccountSignIn, signIn, configure, toggleSample, stopSample, dismissSampleNotice, t } = props
   const state = useReadAloudStatus(status => status.state)
   const synthesis = useReadAloudStatus(status => status.synthesis)
+  const nimi = 'dshDesktop' in window && typeof window.dshDesktop === 'object' && window.dshDesktop !== null && 'nimi' in window.dshDesktop
   const phase = useReader(reader => reader.sample?.phase)
   const notice = useReader(reader => reader.sampleNotice)
   const canSignIn = useAccountSignIn(present => present)
@@ -94,12 +95,15 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
       {synthesis !== undefined && (
         <div className={css.voice}>
           <label htmlFor={field}>{t('settings.voice')}</label>
-          <select id={field} value={synthesis.voice} disabled={saving} onChange={(event) => { void choose(event.target.value) }}>
+          {nimi ? <input key={synthesis.voice} id={field} defaultValue={synthesis.voice} maxLength={128}
+            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }}
+            onBlur={(event) => { const value = event.currentTarget.value.trim(); if (value !== synthesis.voice) void choose(value) }}
+          /> : <select id={field} value={synthesis.voice} disabled={saving} onChange={(event) => { void choose(event.target.value) }}>
             {synthesis.voices.map((voice) => {
               const name = VOICE_NAMES.get(voice)
               return <option key={voice} value={voice}>{name === undefined ? voice : t(name)}</option>
             })}
-          </select>
+          </select>}
           <ReadControl
             phase={phase}
             idleLabel={t('settings.sample')}
@@ -110,11 +114,11 @@ export function ReadAloudSettings(props: ReadAloudSettingsProps) {
           {unsaved && <p className={css.voiceError} role="alert">{t('settings.voiceFailed')}</p>}
         </div>
       )}
-      <p className={css.billing}>
+      {!nimi && <p className={css.billing}>
         <span>{t('settings.billing')}</span>
         <span>{t('settings.languages')}</span>
         <a className={css.link} href={t('settings.guideUrl')} target="_blank" rel="noopener noreferrer">{t('settings.guide')}</a>
-      </p>
+      </p>}
       {notice !== null && (
         <Toast
           key={notice.seq}

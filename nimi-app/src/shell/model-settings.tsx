@@ -26,7 +26,7 @@ export function ModelSettings({ language, scope }: { language: 'en' | 'zh'; scop
     <NimiAccountControl language={language} />
     <div className="nimi-access"><span role="status">{text.connected}</span><Button tone="secondary" onClick={() => void openHome()}>{text.home}</Button></div>
     {error && <p role="alert">{error}</p>}
-    <AppModelConfigSurface scope={scope} appId={appId} capabilityContracts={['text.generate']} language={language}
+    <AppModelConfigSurface scope={scope} appId={appId} capabilityContracts={['text.generate', 'audio.transcribe', 'audio.synthesize']} language={language}
       onOpenOwnerConfiguration={() => void openHome('ai-models')} />
   </section>;
 }

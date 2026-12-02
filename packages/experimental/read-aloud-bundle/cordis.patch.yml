@@ -2,8 +2,9 @@
     - id: text-to-speech
       name: '@deepseek-ai/dsh-text-to-speech'
       config:
-        defaultProvider: deepseek-tts
+        defaultProvider: !!js "process.env.DSH_NIMI_TEXT === '1' ? 'nimi-tts' : 'deepseek-tts'"
     - id: text-to-speech-deepseek
+      disabled: !!js process.env.DSH_NIMI_TEXT === '1'
       name: '@deepseek-ai/dsh-text-to-speech-deepseek'
     - id: read-aloud
       name: '@deepseek-ai/dsh-read-aloud'

@@ -7,7 +7,7 @@ kind: package-reference
 
 [English](README.md) | 中文
 
-Nimi App 项目基于上游 `0.2.2-rc.3` 版本适配 DeepSeek Harness 桌面产品。DSH 管理 Electron 构建、桌面界面、插件和 RunAsNode Worker。App Tools 管理 Nimi 声明和安装归档。两个项目各自保留 pnpm 版本，并使用相同的 SDK 和 Kit 候选包。
+Nimi App 项目基于上游发布 `dsh-v0.2.3-alpha.3`（`841f76d3c519`）适配 DeepSeek Harness 桌面产品。DSH 管理 Electron 构建、桌面界面、插件和 RunAsNode Worker。App Tools 管理 Nimi 声明和安装归档。两个项目各自保留 pnpm 版本，并使用相同的 SDK 和 Kit 候选包。
 
 `pnpm install --frozen-lockfile` 安装已锁定的本地平台包。编辑 App 声明后运行 `pnpm exec nimi-app sync` 和 `pnpm exec nimi-app check`。运行 `pnpm exec nimi-app test` 检查 Adapter。
 

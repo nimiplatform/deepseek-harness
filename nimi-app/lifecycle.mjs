@@ -90,6 +90,7 @@ switch (process.argv[2]) {
     await run([
       'exec', 'vitest', 'run',
       'apps/desktop-host/tests/nimi-model-adapter.spec.ts',
+      'apps/desktop-host/tests/nimi-speech.spec.ts',
       'apps/desktop-host/tests/nimi-ecosystem-plugin.spec.ts',
       'apps/desktop/tests/nimi-text.spec.ts',
       'apps/desktop/tests/nimi-ecosystem.spec.ts',

@@ -53,7 +53,7 @@ function selected(snapshot: SynthesisSnapshot): SynthesisProviderView | undefine
 }
 
 function stateOf(provider: SynthesisProviderView): ReadAloudStatus['state'] {
-  if (provider.availability.phase === 'ready') return 'ready'
+  if (provider.availability.phase === 'ready') return provider.voice ? 'ready' : 'unavailable'
   return provider.availability.phase === 'unavailable' ? 'sign-in-required' : 'unavailable'
 }
 
@@ -138,7 +138,7 @@ export default class ReadAloudController extends TypertRemoteService {
     if (!segmentSpeech(text, this.rule(provider)).some(segment => segment.start === request.start && segment.end === request.end)) {
       throw new RemoteError('readAloud/stale-plan', 'The range is not a segment of this message', { reason: 'range-mismatch' })
     }
-    if (!provider.voices.includes(request.voice)) {
+    if (!(provider.acceptsPresetName ? provider.voice === request.voice : provider.voices.includes(request.voice))) {
       throw new RemoteError('readAloud/stale-plan', 'The provider does not offer the voice of this plan', { reason: 'voice-not-offered' })
     }
     yield* this.speak(provider, text.slice(request.start, request.end), request.voice, signal)

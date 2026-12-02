@@ -158,7 +158,6 @@ describe('GeneralSection', () => {
     fireEvent.click(view.getByRole('button'))
     await waitFor(() => { expect(view.getByRole('alert').textContent).toBe(en['nimi.settingsError']) })
   })
-  function mount() {
   function mount(groups: readonly { id: string; label: string }[]) {
     const source = createSnapshotStore(groups)
     const renderSlot = vi.fn(

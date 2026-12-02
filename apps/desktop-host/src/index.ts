@@ -29,6 +29,7 @@ import {
   streamNimiText,
   uploadNimiImage,
 } from './nimi-text-client.ts'
+import { installNimiSpeech } from './nimi-speech.ts'
 import { installNimiEcosystemPlugin } from './nimi-ecosystem-plugin.ts'
 
 async function main(): Promise<void> {
@@ -250,12 +251,14 @@ async function main(): Promise<void> {
       onCatalogChanged: () => { void syncNimiProviders() },
     })
     const registration = ctx.llm.registerAdapter(registeredProviders, nimiAdapter)
-    control.refreshNimiModels = () => { void syncNimiProviders() }
+    control.refreshNimiModels = () => { ctx.emit('nimi/speech-config-changed'); void syncNimiProviders() }
     control.adoptNimiRevision = (configRef) => {
+      ctx.emit('nimi/speech-config-changed')
       nimiAdapter.adoptLatestRevision(configRef)
       void syncNimiProviders()
     }
     await syncNimiProviders().catch(() => undefined)
+    installNimiSpeech(ctx)
     const ecosystem = installNimiEcosystemPlugin(ctx)
     ctx.effect(() => () => { ecosystem.dispose() }, 'desktop-host: nimi ecosystem plugin')
   }

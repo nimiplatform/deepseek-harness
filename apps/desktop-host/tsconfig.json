@@ -8,6 +8,8 @@
     "src"
   ],
   "references": [
+    { "path": "../../packages/experimental/speech-to-text" },
+    { "path": "../../packages/experimental/text-to-speech" },
     { "path": "../../packages/llm/llm" },
     { "path": "../../packages/host/authentication-desktop" },
     { "path": "../../vendor/cordis" },
