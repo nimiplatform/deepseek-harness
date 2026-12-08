@@ -1,10 +1,6 @@
-/** Typed consumer client for the `nimi.harness.session.v1` protocol (`ai.nimi.dsh.sessions`). */
-import type { NimiAppRuntimeClient } from '@nimiplatform/sdk';
+/** Typed pc-app-tunnel HTTP client for Nimi DSH remote sessions (`/api/dsh/*`). */
 
-export const DSH_REMOTE_INTEGRATION_ID = 'ai.nimi.dsh.sessions';
 const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
-const CALL_POLL_INTERVAL_MS = 450;
-const CALL_POLL_TIMEOUT_MS = 45_000;
 
 export interface RemoteSessionSummary {
   readonly id: string;
@@ -60,14 +56,6 @@ export interface RemoteWorkspaceFile {
   readonly size?: number;
 }
 
-export interface RemoteTargetInfo {
-  readonly targetRef: string;
-  readonly integrationId: string;
-  readonly displayName: string;
-  readonly available: boolean;
-  readonly permittedOperations: readonly string[];
-}
-
 export function randomUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
@@ -106,112 +94,124 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
+
 export class RemoteHarnessClient {
-  constructor(
-    private readonly client: NimiAppRuntimeClient,
-    private readonly targetRef: string,
-    private readonly scopeSignal: AbortSignal,
-  ) {}
-
-  static async discover(client: NimiAppRuntimeClient): Promise<readonly RemoteTargetInfo[]> {
-    const catalog = await client.integration.listCatalog();
-    return catalog.filter(t => t.integrationId === DSH_REMOTE_INTEGRATION_ID && t.available).map(target => ({
-      targetRef: target.targetRef,
-      integrationId: target.integrationId,
-      displayName: target.displayName || 'Nimi DSH',
-      available: target.available,
-      permittedOperations: target.permittedOperations,
-    }));
-  }
-
-  private async call<T>(
-    operation: string,
-    input: Record<string, unknown>,
-    asset?: {
-      readonly relativePath: string;
-      readonly source?: { readonly sha256: string; readonly mediaType: string; readonly sizeBytes: number };
-    },
+  private async requestJson<T>(
+    path: string,
+    init: { method?: 'GET' | 'POST'; body?: unknown; signal?: AbortSignal } = {},
   ): Promise<T> {
-    if (this.scopeSignal.aborted) throw new Error('Runtime session is disconnected.');
-    let call = await this.client.integration.invoke({
-      targetRef: this.targetRef,
-      operation,
-      inputJson: JSON.stringify(input),
-      ...(asset ? { asset } : {}),
+    const response = await fetch(path, {
+      method: init.method ?? 'GET',
+      headers: init.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      signal: init.signal,
     });
-
-    const deadline = Date.now() + CALL_POLL_TIMEOUT_MS;
-    while (call.status === 'accepted' && Date.now() < deadline) {
-      await sleep(CALL_POLL_INTERVAL_MS, this.scopeSignal);
-      if (this.scopeSignal.aborted) throw new Error('Runtime session is disconnected.');
-      call = await this.client.integration.getCall({ callId: call.callId });
+    if (!response.ok) {
+      let detail = `Request failed (${response.status})`;
+      try {
+        const parsed = (await response.json()) as { error?: string; message?: string };
+        if (parsed?.error) detail = parsed.error;
+        else if (parsed?.message) detail = parsed.message;
+      } catch {
+        // retain HTTP status fallback
+      }
+      throw new Error(detail);
     }
-
-    if (call.status === 'completed') {
-      return (call.resultJson ? JSON.parse(call.resultJson) : {}) as T;
-    }
-    if (call.status === 'accepted' || call.status === 'unconfirmed') {
-      throw new Error(`Operation "${operation}" is still pending (callId: ${call.callId}).`);
-    }
-    throw new Error(call.errorCode ? `${operation} failed: ${call.errorCode}` : `${operation} failed (${call.status})`);
+    return (await response.json()) as T;
   }
 
-  listSessions(offset?: number): Promise<{ readonly sessions: readonly RemoteSessionSummary[]; readonly nextOffset: number | null }> {
-    return this.call('session.list', offset === undefined ? {} : { offset });
+  checkHealth(signal?: AbortSignal): Promise<{ readonly ok: boolean }> {
+    return this.requestJson('/api/dsh/health', { signal });
   }
 
-  getHistory(sessionId: string, cursor?: number, limit = 50): Promise<{
+  listSessions(offset?: number, signal?: AbortSignal): Promise<{ readonly sessions: readonly RemoteSessionSummary[]; readonly nextOffset: number | null }> {
+    const query = offset === undefined ? '' : `?offset=${encodeURIComponent(String(offset))}`;
+    return this.requestJson(`/api/dsh/sessions${query}`, { signal });
+  }
+
+  getHistory(sessionId: string, cursor?: number, limit = 50, signal?: AbortSignal): Promise<{
     readonly sessionId: string;
     readonly entries: readonly RemoteHistoryEntry[];
     readonly nextCursor: number | null;
   }> {
-    return this.call('session.getHistory', {
-      sessionId,
-      ...(cursor === undefined ? {} : { cursor }),
-      limit,
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor !== undefined) params.set('cursor', String(cursor));
+    return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/history?${params.toString()}`, { signal });
+  }
+
+  createSession(slotId?: string, signal?: AbortSignal): Promise<{ readonly id: string; readonly title: string }> {
+    return this.requestJson('/api/dsh/sessions', {
+      method: 'POST',
+      body: {
+        requestId: randomUuid(),
+        ...(slotId ? { slotId } : {}),
+      },
+      signal,
     });
   }
 
-  createSession(configRef?: string): Promise<{ readonly id: string; readonly title: string }> {
-    return this.call('session.create', {
-      requestId: randomUuid(),
-      ...(configRef ? { configRef } : {}),
+  submitPrompt(sessionId: string, text: string, requestId?: string, signal?: AbortSignal): Promise<{ readonly requestId: string }> {
+    return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/submit`, {
+      method: 'POST',
+      body: {
+        requestId: requestId ?? randomUuid(),
+        text,
+      },
+      signal,
     });
   }
 
-  submitPrompt(sessionId: string, text: string, requestId?: string): Promise<{ readonly requestId: string }> {
-    return this.call('session.submit', {
-      sessionId,
-      requestId: requestId ?? randomUuid(),
-      text,
-    });
-  }
-
-  inputStatus(sessionId: string, requestId: string): Promise<{
+  inputStatus(sessionId: string, requestId: string, signal?: AbortSignal): Promise<{
     readonly requestId: string;
     readonly status: 'not-found' | 'queued' | 'placed' | 'done' | 'unanswered';
   }> {
-    return this.call('session.inputStatus', { sessionId, requestId });
+    return this.requestJson(
+      `/api/dsh/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}/status`,
+      { signal },
+    );
   }
 
-  readAnswer(sessionId: string, requestId: string): Promise<{
+  readAnswer(sessionId: string, requestId: string, signal?: AbortSignal): Promise<{
     readonly requestId: string;
     readonly status: 'not-found' | 'queued' | 'placed' | 'done' | 'unanswered';
     readonly text?: string;
     readonly truncated?: boolean;
   }> {
-    return this.call('session.readAnswer', { sessionId, requestId });
+    return this.requestJson(
+      `/api/dsh/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}/answer`,
+      { signal },
+    );
   }
 
-  stopInput(sessionId: string, requestId: string): Promise<{
+  stopInput(sessionId: string, requestId: string, signal?: AbortSignal): Promise<{
     readonly requestId: string;
     readonly outcome: 'not-found' | 'settled' | 'requested' | 'check-again';
   }> {
-    return this.call('session.stopInput', { sessionId, requestId });
+    return this.requestJson(
+      `/api/dsh/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}/stop`,
+      { method: 'POST', body: {}, signal },
+    );
   }
 
-  observeProgress(sessionId: string): Promise<RemoteProgressSnapshot> {
-    return this.call('session.observeProgress', { sessionId });
+  observeProgress(sessionId: string, signal?: AbortSignal): Promise<RemoteProgressSnapshot> {
+    return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/progress`, { signal });
   }
 
   subscribeProgress(
@@ -222,41 +222,14 @@ export class RemoteHarnessClient {
     const controller = new AbortController();
     const onAbort = () => { controller.abort(); };
     signal.addEventListener('abort', onAbort, { once: true });
-    this.scopeSignal.addEventListener('abort', onAbort, { once: true });
 
     const run = async () => {
-      if (typeof this.client.integration.subscribeSnapshots === 'function') {
-        try {
-          const stream = this.client.integration.subscribeSnapshots(
-            {
-              targetRef: this.targetRef,
-              operation: 'session.observeProgress',
-              inputJson: JSON.stringify({ sessionId }),
-            },
-            { signal: controller.signal },
-          );
-          for await (const frame of stream) {
-            if (controller.signal.aborted) break;
-            if (!frame.resultJson) continue;
-            try {
-              onSnapshot(JSON.parse(frame.resultJson) as RemoteProgressSnapshot);
-            } catch {
-              // Ignore malformed snapshot frames.
-            }
-          }
-          return;
-        } catch {
-          if (controller.signal.aborted) return;
-        }
-      }
-
-      // Clean polling fallback when snapshot subscription stream is unavailable.
       while (!controller.signal.aborted) {
         try {
-          const snap = await this.observeProgress(sessionId);
+          const snap = await this.observeProgress(sessionId, controller.signal);
           if (!controller.signal.aborted) onSnapshot(snap);
         } catch {
-          // Ignore transient poll errors until next interval.
+          // Ignore transient tunnel errors until next interval.
         }
         await sleep(1_500, controller.signal);
       }
@@ -266,12 +239,11 @@ export class RemoteHarnessClient {
     return () => {
       controller.abort();
       signal.removeEventListener('abort', onAbort);
-      this.scopeSignal.removeEventListener('abort', onAbort);
     };
   }
 
-  reviewDecision(sessionId: string): Promise<RemoteDecisionReview> {
-    return this.call('session.reviewDecision', { sessionId });
+  reviewDecision(sessionId: string, signal?: AbortSignal): Promise<RemoteDecisionReview> {
+    return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/decision`, { signal });
   }
 
   resolveDecision(
@@ -280,84 +252,69 @@ export class RemoteHarnessClient {
     revision: number | string,
     allow: boolean,
     feedback?: string,
+    signal?: AbortSignal,
   ): Promise<{ readonly outcome: 'recorded' | 'stale' }> {
-    return this.call('session.resolveDecision', {
-      sessionId,
-      taskId,
-      revision,
-      allow,
-      ...(feedback && feedback.trim() ? { feedback: feedback.trim() } : {}),
+    return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/decision`, {
+      method: 'POST',
+      body: {
+        taskId: String(taskId),
+        revision: Number(revision),
+        allow,
+        ...(feedback && feedback.trim() ? { feedback: feedback.trim() } : {}),
+      },
+      signal,
     });
   }
 
-  listFiles(sessionId: string, folder?: string, offset?: number): Promise<{
+  listFiles(sessionId: string, folder?: string, offset?: number, signal?: AbortSignal): Promise<{
     readonly items: readonly RemoteWorkspaceFile[];
     readonly nextOffset: number | null;
   }> {
-    return this.call('session.listFiles', {
-      sessionId,
-      ...(folder ? { folder } : {}),
-      ...(offset === undefined ? {} : { offset }),
-    });
+    const params = new URLSearchParams();
+    if (folder) params.set('folder', folder);
+    if (offset !== undefined) params.set('offset', String(offset));
+    const qs = params.toString();
+    return this.requestJson(
+      `/api/dsh/sessions/${encodeURIComponent(sessionId)}/files${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
   }
 
-  async uploadFile(sessionId: string, file: File): Promise<{ readonly fileId: string }> {
+  async uploadFile(sessionId: string, file: File, signal?: AbortSignal): Promise<{ readonly fileId: string }> {
     if (file.size === 0 || file.size > MAX_UPLOAD_BYTES) {
       throw new Error('Choose a nonempty file up to 32 MiB.');
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const mediaType = file.type || 'application/octet-stream';
-    const relativePath = `remote-upload/${randomUuid()}/${file.name.replace(/[^\w.-]/gu, '_') || 'upload.bin'}`;
-    const asset = await this.client.storage.assets.write({
-      relativePath,
-      mediaType,
-      body: bytes,
-      overwrite: true,
+    return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/files/upload`, {
+      method: 'POST',
+      body: {
+        mediaType: file.type || 'application/octet-stream',
+        dataBase64: encodeBase64(bytes),
+      },
+      signal,
     });
-    try {
-      return await this.call<{ readonly fileId: string }>('session.importAttachment', { sessionId }, {
-        relativePath,
-        source: { sha256: asset.sha256, mediaType: asset.mediaType ?? mediaType, sizeBytes: asset.sizeBytes },
-      });
-    } finally {
-      void this.client.storage.assets.remove(relativePath).catch(() => undefined);
-    }
   }
 
   async downloadFile(
     sessionId: string,
     target: { readonly ref?: string; readonly fileId?: string; readonly name?: string },
+    signal?: AbortSignal,
   ): Promise<{ readonly name: string; readonly blob: Blob }> {
-    const relativePath = `remote-download/${randomUuid()}`;
-    const result = await this.call<{ readonly fileId: string; readonly name?: string }>(
-      'session.downloadResult',
-      {
-        sessionId,
+    const result = await this.requestJson<{
+      readonly fileId: string;
+      readonly name?: string;
+      readonly mediaType?: string;
+      readonly dataBase64: string;
+    }>(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/files/download`, {
+      method: 'POST',
+      body: {
         ...(target.ref ? { ref: target.ref } : {}),
         ...(target.fileId ? { fileId: target.fileId } : {}),
       },
-      { relativePath },
-    );
-    try {
-      const read = await this.client.storage.assets.read({ relativePath });
-      const chunks: Uint8Array[] = [];
-      let total = 0;
-      for await (const chunk of read.body) {
-        const copy = new Uint8Array(chunk.byteLength);
-        copy.set(chunk);
-        chunks.push(copy);
-        total += copy.byteLength;
-      }
-      const merged = new Uint8Array(total);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      const blob = new Blob([merged.buffer], { type: read.asset?.mediaType || 'application/octet-stream' });
-      return { name: result.name || target.name || 'download.bin', blob };
-    } finally {
-      void this.client.storage.assets.remove(relativePath).catch(() => undefined);
-    }
+      signal,
+    });
+    const bytes = decodeBase64(result.dataBase64);
+    const blob = new Blob([bytes], { type: result.mediaType || 'application/octet-stream' });
+    return { name: result.name || target.name || 'download.bin', blob };
   }
 }

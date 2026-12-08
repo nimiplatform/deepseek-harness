@@ -124,15 +124,22 @@ export interface NimiDesktopHomeChatImportResult {
   readonly deduplicated: boolean
 }
 
-/** Named AIConfig record summary returned by `aiConfig.get()`. */
+/** Slot-scoped AIConfig record summary returned by `aiConfig.get()`. */
 export interface NimiDesktopAiConfigRecord {
-  readonly configRef: string
-  readonly name: string
+  readonly slotId: string
   readonly revision: string
-  readonly isDefault: boolean
 }
 
-/** Portable capability intent sent to `aiConfig.overwrite()`. */
+/** Portable cloud model target inside Wave D1 AIConfig intents and options. */
+export interface NimiDesktopAiConfigCloudTarget {
+  readonly provider: string
+  readonly modelId: string
+  readonly wireDialect?: string
+  readonly targetSource: 'catalog' | 'discovered' | 'direct'
+  readonly providerBindingId?: string
+}
+
+/** Portable capability intent projected from `aiConfig.get()`. */
 export interface NimiDesktopAiConfigIntent {
   readonly capabilityContract: string
   readonly requiredFeatures: readonly string[]
@@ -143,8 +150,7 @@ export interface NimiDesktopAiConfigIntent {
       readonly oneofKind: 'cloud'
       readonly cloud: {
         readonly connectorRef: string
-        readonly implementation?: Record<string, unknown>
-        readonly providerModelTarget: Record<string, unknown>
+        readonly target: NimiDesktopAiConfigCloudTarget
       }
     }
     | { readonly oneofKind: undefined }
@@ -157,7 +163,7 @@ export interface NimiDesktopAiConfigEffectiveSelection {
   readonly localLoadoutRevision?: string
   readonly resource:
     | { readonly oneofKind: 'local'; readonly local: { readonly loadoutRef: string; readonly label: string } }
-    | { readonly oneofKind: 'cloud'; readonly cloud: { readonly connector: { readonly connectorRef: string; readonly label: string }; readonly target: { readonly label: string; readonly providerModelTarget: Record<string, unknown> } } }
+    | { readonly oneofKind: 'cloud'; readonly cloud: { readonly connector: { readonly connectorRef: string; readonly label: string }; readonly target: { readonly label: string; readonly target: NimiDesktopAiConfigCloudTarget } } }
     | null
   readonly reasons: readonly string[]
 }
@@ -173,7 +179,7 @@ export interface NimiDesktopAiConfigSnapshot {
 
 /** Query accepted by `aiConfig.get()`. */
 export interface NimiDesktopAiConfigQuery {
-  readonly configRef?: string
+  readonly slotId?: string
   readonly includeRecords?: boolean
 }
 
@@ -182,7 +188,7 @@ export type NimiDesktopAiConfigOptionsQuery =
   | { readonly kind: 'local-loadouts'; readonly capabilityContract: string; readonly search?: string }
   | { readonly kind: 'cloud-connectors'; readonly capabilityContract: string; readonly search?: string }
   | { readonly kind: 'cloud-targets'; readonly capabilityContract: string; readonly connectorRef: string; readonly search?: string }
-  | { readonly kind: 'preset-voices' }
+  | { readonly kind: 'preset-voices'; readonly slotId?: string }
 
 /** Local loadout option returned by `aiConfig.listOptions()`. */
 export interface NimiDesktopAiConfigLocalLoadoutOption {
@@ -207,8 +213,7 @@ export interface NimiDesktopAiConfigCloudTargetOption {
   readonly connectorRef: string
   readonly label: string
   readonly capabilityContract: string
-  readonly implementation?: Record<string, unknown>
-  readonly providerModelTarget: Record<string, unknown>
+  readonly target: NimiDesktopAiConfigCloudTarget
   readonly state: 'ready' | 'blocked'
   readonly reasons: readonly string[]
 }
@@ -220,36 +225,6 @@ export type NimiDesktopAiConfigOptionsResult =
   | { readonly kind: 'cloud-targets'; readonly options: readonly NimiDesktopAiConfigCloudTargetOption[]; readonly truncated: boolean }
   | { readonly kind: 'preset-voices'; readonly options: readonly { readonly voiceId: string; readonly name: string }[]; readonly truncated: boolean }
 
-/** Record edit action accepted by `aiConfig.overwrite()`. */
-export type NimiDesktopAiConfigRecordEdit =
-  | { readonly configRef: string; readonly action: 'save' }
-  | { readonly action: 'create'; readonly name: string }
-  | { readonly configRef: string; readonly action: 'rename'; readonly name: string }
-  | { readonly configRef: string; readonly action: 'make-default' | 'delete' }
-
-/** Overwrite payload sent to `aiConfig.overwrite()`. */
-export interface NimiDesktopAiConfigOverwriteInput {
-  readonly record?: NimiDesktopAiConfigRecordEdit
-  readonly expectedRevision: string
-  readonly capabilities: readonly NimiDesktopAiConfigIntent[]
-}
-
-/** Overwrite result returned by `aiConfig.overwrite()`. */
-export type NimiDesktopAiConfigOverwriteResult =
-  | {
-    readonly outcome: 'committed'
-    readonly record?: NimiDesktopAiConfigRecord
-    readonly config: { readonly capabilities?: readonly NimiDesktopAiConfigIntent[] }
-    readonly revision: string
-  }
-  | {
-    readonly outcome: 'conflict'
-    readonly record?: NimiDesktopAiConfigRecord
-    readonly config: { readonly capabilities?: readonly NimiDesktopAiConfigIntent[] } | null
-    readonly revision: string
-    readonly reasonCode: string
-  }
-
 /** Typed preload bridge exposed at `window.dshDesktop.nimi` in Nimi-managed Desktop. */
 export interface NimiDesktopBridge {
   getState(): Promise<NimiDesktopState>
@@ -257,11 +232,10 @@ export interface NimiDesktopBridge {
   recheckSession(): Promise<NimiDesktopState>
   openHome(section?: NimiDesktopHomeSection): Promise<void>
   openSettings(): Promise<void>
-  adoptLatestRevision?(configRef?: string): Promise<void>
+  adoptLatestRevision?(slotId?: string): Promise<void>
   readonly aiConfig: {
     get(query?: NimiDesktopAiConfigQuery): Promise<NimiDesktopAiConfigSnapshot>
     listOptions(query: NimiDesktopAiConfigOptionsQuery): Promise<NimiDesktopAiConfigOptionsResult>
-    overwrite(input: NimiDesktopAiConfigOverwriteInput): Promise<NimiDesktopAiConfigOverwriteResult>
   }
   readonly integrations: {
     listCatalog(): Promise<readonly NimiDesktopIntegrationTargetView[]>

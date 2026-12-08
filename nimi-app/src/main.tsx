@@ -1,27 +1,75 @@
 import { createRoot } from 'react-dom/client';
-import { NimiThemeProvider, TooltipProvider } from '@nimiplatform/kit/ui';
-import { installNimiShellRuntimeBridge } from '@nimiplatform/kit/shell/renderer/bridge';
-import { NimiAppSessionProvider, NimiAppAccessGate } from '@nimiplatform/kit/auth/app';
-import { NimiAppChrome } from '@nimiplatform/kit/ui/app-chrome';
-import { getTargetAppSession, endTargetAppSession } from './shell/workbench-target-adapter.js';
+import {
+  ensureNimiShellMounted,
+  getNimiShell,
+  type NimiShellBootstrap,
+} from '@nimiplatform/app-shell/runtime';
 import { ModelSettings } from './shell/model-settings.js';
-import appPackage from '../package.json';
+import { appId } from './shell/auth/app-identity.js';
 import './styles.css';
 
-installNimiShellRuntimeBridge();
-const session = getTargetAppSession();
+const DESKTOP_SHELL_BOOTSTRAP: NimiShellBootstrap = {
+  appId,
+  displayName: 'Nimi DSH',
+  surfaceTone: 'auto',
+  accessMode: 'auth-required',
+  carrier: 'native',
+  aiSlots: [
+    {
+      slotId: 'main',
+      capabilityContract: 'text.generate',
+      label: 'Coding & Chat Model',
+      description: 'Primary reasoning and coding assistant model for desktop sessions.',
+      required: true,
+    },
+    {
+      slotId: 'transcribe',
+      capabilityContract: 'audio.transcribe',
+      label: 'Speech Transcription Model',
+      description: 'Transcribe voice input into prompts inside desktop sessions.',
+    },
+    {
+      slotId: 'speech',
+      capabilityContract: 'audio.synthesize',
+      label: 'Speech Synthesis Model',
+      description: 'Read assistant replies aloud using preset voices.',
+    },
+  ],
+};
+
+function initDesktopShell(): void {
+  if (!document.getElementById('nimi-shell-bootstrap')) {
+    const script = document.createElement('script');
+    script.id = 'nimi-shell-bootstrap';
+    script.type = 'application/json';
+    script.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP);
+    (document.head ?? document.documentElement).appendChild(script);
+  }
+  ensureNimiShellMounted(document);
+}
+
+initDesktopShell();
+
 const root = createRoot(document.getElementById('root')!);
 function renderSettings() {
-  const language = document.documentElement.lang;
-  if (language !== 'zh' && language !== 'en') return;
+  const raw = document.documentElement.lang;
+  const language: 'en' | 'zh' = raw === 'zh' ? 'zh' : 'en';
   document.title = language === 'zh' ? 'Nimi DSH 设置' : 'Nimi DSH settings';
-  root.render(<NimiThemeProvider accentPack="nimi-accent"><TooltipProvider><NimiAppSessionProvider session={session}>
-    <div className="nimi-settings-window"><NimiAppChrome metadata={{ name: 'Nimi DSH', version: appPackage.version }} locale={language} />
-      <NimiAppAccessGate title="Nimi DSH" language={language}>{scope => <ModelSettings language={language} scope={scope} />}</NimiAppAccessGate>
-    </div>
-  </NimiAppSessionProvider></TooltipProvider></NimiThemeProvider>);
+  root.render(
+    <div className="nimi-settings-window">
+      <ModelSettings language={language} />
+    </div>,
+  );
 }
+
 window.addEventListener('languagechange', renderSettings);
+window.addEventListener('pagehide', () => getNimiShell()?.session?.dispose(), { once: true });
 renderSettings();
-void session.start();
-if (import.meta.hot) import.meta.hot.dispose(() => { window.removeEventListener('languagechange', renderSettings); endTargetAppSession(session); root.unmount(); });
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    window.removeEventListener('languagechange', renderSettings);
+    getNimiShell()?.session?.dispose();
+    root.unmount();
+  });
+}

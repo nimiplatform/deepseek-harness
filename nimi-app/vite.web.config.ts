@@ -1,20 +1,32 @@
 import { resolve } from 'node:path';
-import { defineConfig, loadEnv, mergeConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import { nimiWebViteConfig } from '@nimiplatform/app-tools/web';
+import { nimiAppVitePlugin } from '@nimiplatform/app-tools/vite';
 
-export default defineConfig(({ command, mode }) => {
-  const loaded = { ...loadEnv(mode, import.meta.dirname, ''), ...process.env };
+const appRoot = import.meta.dirname;
+const webOutDir = resolve(appRoot, 'dist-web');
+
+export default defineConfig(({ mode }) => {
+  const loaded = { ...loadEnv(mode, appRoot, ''), ...process.env };
   const release = mode === 'web-release';
 
-  return mergeConfig({
-    root: resolve(import.meta.dirname, 'web'),
-    publicDir: resolve(import.meta.dirname, 'web/public'),
+  return {
+    root: resolve(appRoot, 'web'),
+    publicDir: resolve(appRoot, 'web/public'),
     base: './',
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      nimiAppVitePlugin({
+        root: appRoot,
+        env: loaded,
+        release,
+        credentialMode: 'same-origin-cookie',
+      }),
+      react(),
+      tailwindcss(),
+    ],
     build: {
-      outDir: resolve(import.meta.dirname, 'dist-web'),
+      outDir: webOutDir,
       emptyOutDir: true,
     },
     server: {
@@ -23,11 +35,5 @@ export default defineConfig(({ command, mode }) => {
     resolve: {
       dedupe: ['react', 'react-dom', 'react/jsx-runtime', 'react/jsx-dev-runtime'],
     },
-  }, nimiWebViteConfig({
-    root: import.meta.dirname,
-    env: loaded,
-    serve: command === 'serve',
-    release,
-    credentialMode: 'same-origin-cookie',
-  }));
+  };
 });
