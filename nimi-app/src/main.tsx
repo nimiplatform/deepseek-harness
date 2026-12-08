@@ -5,44 +5,23 @@ import {
   type NimiShellBootstrap,
 } from '@nimiplatform/app-shell/runtime';
 import { ModelSettings } from './shell/model-settings.js';
-import { appId } from './shell/auth/app-identity.js';
 import './styles.css';
 
-const DESKTOP_SHELL_BOOTSTRAP: NimiShellBootstrap = {
-  appId,
-  displayName: 'Nimi DSH',
-  surfaceTone: 'auto',
-  accessMode: 'auth-required',
-  carrier: 'native',
-  aiSlots: [
-    {
-      slotId: 'main',
-      capabilityContract: 'text.generate',
-      label: 'Coding & Chat Model',
-      description: 'Primary reasoning and coding assistant model for desktop sessions.',
-      required: true,
-    },
-    {
-      slotId: 'transcribe',
-      capabilityContract: 'audio.transcribe',
-      label: 'Speech Transcription Model',
-      description: 'Transcribe voice input into prompts inside desktop sessions.',
-    },
-    {
-      slotId: 'speech',
-      capabilityContract: 'audio.synthesize',
-      label: 'Speech Synthesis Model',
-      description: 'Read assistant replies aloud using preset voices.',
-    },
-  ],
-};
+function resolveDesktopShellBootstrap(): NimiShellBootstrap {
+  const projected =
+    typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined' ? __NIMI_APP_SHELL_BOOTSTRAP__ : undefined;
+  if (!projected) {
+    throw new Error('Missing build-time __NIMI_APP_SHELL_BOOTSTRAP__ projected from nimi.app.yaml.');
+  }
+  return { ...projected, carrier: projected.carrier ?? 'native' };
+}
 
 function initDesktopShell(): void {
   if (!document.getElementById('nimi-shell-bootstrap')) {
     const script = document.createElement('script');
     script.id = 'nimi-shell-bootstrap';
     script.type = 'application/json';
-    script.textContent = JSON.stringify(DESKTOP_SHELL_BOOTSTRAP);
+    script.textContent = JSON.stringify(resolveDesktopShellBootstrap());
     (document.head ?? document.documentElement).appendChild(script);
   }
   ensureNimiShellMounted(document);
