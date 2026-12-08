@@ -11,7 +11,7 @@ import { NimiModelsSection } from '../src/client/NimiModelsSection.tsx'
 import { NimiIntegrationsSection } from '../src/client/NimiIntegrationsSection.tsx'
 import { NimiAccessGateOverlay } from '../src/client/NimiAccessGateOverlay.tsx'
 import { NimiBrandMark, NimiBrandName } from '../src/client/NimiBrand.tsx'
-import type { NimiDesktopAiConfigOverwriteInput, NimiDesktopAiConfigSnapshot, NimiDesktopState } from '../src/types.ts'
+import type { NimiDesktopAiConfigSnapshot, NimiDesktopState } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
 
@@ -143,45 +143,58 @@ describe('Option A Native Nimi Cordis UI', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
-  it('renders NimiModelsSection with native Headless AIConfig save and conflict recovery', async () => {
-    const snapshot: NimiDesktopAiConfigSnapshot = {
-      record: { configRef: 'work', name: 'Work', revision: 'rev-1', isDefault: true },
-      records: [{ configRef: 'work', name: 'Work', revision: 'rev-1', isDefault: true }],
-      revision: 'rev-1',
-      config: {
-        capabilities: [{
+  it('renders NimiModelsSection with Wave D1 slot overview and opens Nimi Model Settings', async () => {
+    const snapshots: Record<string, NimiDesktopAiConfigSnapshot> = {
+      main: {
+        record: { slotId: 'main', revision: 'rev-1' },
+        revision: 'rev-1',
+        config: {
+          capabilities: [{
+            capabilityContract: 'text.generate',
+            requiredFeatures: [],
+            route: { oneofKind: 'local', local: { loadoutRef: 'local-1' } },
+          }],
+        },
+        effectiveSelections: [{
           capabilityContract: 'text.generate',
-          requiredFeatures: [],
-          route: { oneofKind: 'local', local: { loadoutRef: 'local-1' } },
+          state: 'ready',
+          resource: { oneofKind: 'local', local: { loadoutRef: 'local-1', label: 'Qwen Local' } },
+          reasons: [],
         }],
       },
-      effectiveSelections: [{
-        capabilityContract: 'text.generate',
-        state: 'ready',
-        resource: { oneofKind: 'local', local: { loadoutRef: 'local-1', label: 'Qwen Local' } },
-        reasons: [],
-      }],
+      transcribe: {
+        record: { slotId: 'transcribe', revision: 'rev-1' },
+        revision: 'rev-1',
+        config: { capabilities: [] },
+        effectiveSelections: [{
+          capabilityContract: 'audio.transcribe',
+          state: 'ready',
+          resource: {
+            oneofKind: 'cloud',
+            cloud: {
+              connector: { connectorRef: 'conn-openai', label: 'openai' },
+              target: {
+                label: 'whisper-1',
+                target: { provider: 'openai', modelId: 'whisper-1', targetSource: 'catalog' },
+              },
+            },
+          },
+          reasons: [],
+        }],
+      },
+      speech: {
+        record: { slotId: 'speech', revision: 'rev-1' },
+        revision: 'rev-1',
+        config: { capabilities: [] },
+        effectiveSelections: [],
+      },
     }
 
     const aiConfig = {
-      get: vi.fn(async () => snapshot),
-      listOptions: vi.fn(async (q: { kind: string; capabilityContract?: string }) => {
-        if (q.kind === 'local-loadouts') {
-          return {
-            kind: 'local-loadouts' as const,
-            options: [{ loadoutRef: 'local-1', label: 'Qwen Local', capabilityContract: q.capabilityContract ?? 'text.generate', state: 'ready' as const, reasons: [] }],
-            truncated: false,
-          }
-        }
-        return { kind: 'cloud-connectors' as const, options: [], truncated: false }
-      }),
-      overwrite: vi.fn(async () => ({
-        outcome: 'committed' as const,
-        record: snapshot.record!,
-        config: snapshot.config!,
-        revision: 'rev-2',
-      })),
+      get: vi.fn(async (q?: { slotId?: string }) => snapshots[q?.slotId ?? 'main'] ?? snapshots.main!),
+      listOptions: vi.fn(async () => ({ kind: 'cloud-connectors' as const, options: [], truncated: false })),
     }
+    const openNimiSettings = vi.fn(async () => {})
     const adoptLatestRevision = vi.fn(async () => {})
 
     render(
@@ -189,116 +202,19 @@ describe('Option A Native Nimi Cordis UI', () => {
         {...kit}
         t={t}
         close={() => {}}
-        openNimiSettings={vi.fn(async () => {})}
+        openNimiSettings={openNimiSettings}
         openHome={vi.fn(async () => {})}
         adoptLatestRevision={adoptLatestRevision}
         aiConfig={aiConfig}
       />,
     )
 
-    await waitFor(() => expect(screen.getByDisplayValue('Work')).toBeTruthy())
-    fireEvent.click(screen.getByText(en['nimi.models.saveAction']))
-    await waitFor(() => expect(aiConfig.overwrite).toHaveBeenCalledOnce())
-    expect(adoptLatestRevision).toHaveBeenCalledWith('work')
-  })
-
-  it('pre-selects cloud target model even when providerModelTarget arrives in Protobuf Struct or unsorted key order', async () => {
-    const cloudTarget = {
-      provider: 'openai',
-      providerModelId: 'gpt-6-luna',
-      remoteModelCatalogId: 'cat-luna',
-    }
-    const implementation = { driverId: 'nimillm', implementationId: 'openai', driverDialect: 'openai' }
-    const snapshot: NimiDesktopAiConfigSnapshot = {
-      record: { configRef: 'main', name: 'Default', revision: '7', isDefault: true },
-      records: [{ configRef: 'main', name: 'Default', revision: '7', isDefault: true }],
-      revision: '7',
-      config: {
-        capabilities: [{
-          capabilityContract: 'text.generate',
-          requiredFeatures: [],
-          route: {
-            oneofKind: 'cloud',
-            cloud: {
-              connectorRef: 'conn-openai',
-              implementation,
-              providerModelTarget: {
-                remoteModelCatalogId: 'cat-luna',
-                providerModelId: 'gpt-6-luna',
-                provider: 'openai',
-              },
-            },
-          },
-        }],
-      },
-      effectiveSelections: [{
-        capabilityContract: 'text.generate',
-        state: 'ready',
-        resource: {
-          oneofKind: 'cloud',
-          cloud: {
-            connector: { connectorRef: 'conn-openai', label: 'openai' },
-            target: { label: 'gpt-6-luna', providerModelTarget: cloudTarget },
-          },
-        },
-        reasons: [],
-      }],
-    }
-
-    const aiConfig = {
-      get: vi.fn(async () => snapshot),
-      listOptions: vi.fn(async (q: { kind: string }) => {
-        if (q.kind === 'cloud-connectors') {
-          return {
-            kind: 'cloud-connectors' as const,
-            options: [{ connectorRef: 'conn-openai', label: 'openai', provider: 'openai', state: 'ready' as const, reasons: [] }],
-            truncated: false,
-          }
-        }
-        if (q.kind === 'cloud-targets') {
-          return {
-            kind: 'cloud-targets' as const,
-            options: [{
-              connectorRef: 'conn-openai',
-              label: 'gpt-6-luna',
-              capabilityContract: 'text.generate',
-              implementation,
-              providerModelTarget: cloudTarget,
-              state: 'ready' as const,
-              reasons: [],
-            }],
-            truncated: false,
-          }
-        }
-        return { kind: 'local-loadouts' as const, options: [], truncated: false }
-      }),
-      overwrite: vi.fn(async (_input: NimiDesktopAiConfigOverwriteInput) => ({
-        outcome: 'committed' as const,
-        record: snapshot.record!,
-        config: snapshot.config!,
-        revision: '8',
-      })),
-    }
-
-    render(
-      <NimiModelsSection
-        {...kit}
-        t={t}
-        close={() => {}}
-        openNimiSettings={vi.fn(async () => {})}
-        openHome={vi.fn(async () => {})}
-        aiConfig={aiConfig}
-      />,
-    )
-
-    await waitFor(() => {
-      const targetSelect = screen.getByLabelText(en['nimi.models.targetLabel']) as HTMLSelectElement
-      expect(targetSelect.selectedOptions[0]?.textContent).toBe('gpt-6-luna')
-    })
-    fireEvent.click(screen.getByText(en['nimi.models.saveAction']))
-    await waitFor(() => expect(aiConfig.overwrite).toHaveBeenCalledOnce())
-    const route = aiConfig.overwrite.mock.calls[0]?.[0].capabilities[0]?.route
-    expect(route).toMatchObject({ cloud: { implementation } })
+    await waitFor(() => expect(screen.getByText(/Qwen Local/)).toBeTruthy())
+    expect(screen.getByText(/openai · whisper-1/)).toBeTruthy()
+    fireEvent.click(screen.getByText(en['nimi.open']))
+    expect(openNimiSettings).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText(en['nimi.models.adoptRevision']))
+    await waitFor(() => expect(adoptLatestRevision).toHaveBeenCalledWith('main'))
   })
 
   it('renders NimiIntegrationsSection listing read and write operations', async () => {

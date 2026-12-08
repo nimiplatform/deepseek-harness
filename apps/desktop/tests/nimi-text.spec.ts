@@ -106,48 +106,58 @@ describe('Nimi text IPC server', () => {
     bridge.dispose()
   })
 
-  it('publishes stable config.<configRef> model IDs without embedded sha256 hashes', async () => {
-    const catalog = createNimiModelCatalog({
-      get: vi.fn(async (query?: { configRef?: string; includeRecords?: boolean }) => ({
-        record: { configRef: query?.configRef ?? 'work', name: 'Work', revision: 'rev-1', isDefault: true },
-        records: [{ configRef: 'work', name: 'Work', revision: 'rev-1', isDefault: true }],
+  it('publishes stable config.main model ID without embedded sha256 hashes and delegates exclusively to main', async () => {
+    const get = vi.fn(async (query?: { slotId?: string }) => {
+      expect(query).toEqual({ slotId: 'main' })
+      return {
+        record: { slotId: 'main', revision: 'rev-1' },
         revision: 'rev-1',
         config: { capabilities: [] },
         effectiveSelections: [{
           capabilityContract: 'text.generate',
           state: 'ready',
-          resource: { oneofKind: 'cloud', cloud: { connector: { connectorRef: 'c1', label: 'Cloud' }, target: { label: 'Model-A', providerModelTarget: {} } } },
+          resource: {
+            oneofKind: 'cloud',
+            cloud: {
+              connector: { connectorRef: 'c1', label: 'Cloud' },
+              target: { label: 'Model-A', target: { provider: 'openai', modelId: 'model-a', targetSource: 'catalog' } },
+            },
+          },
           reasons: [],
         }],
-      })),
-    } as never)
+      }
+    })
+    const overwrite = vi.fn()
+    const catalog = createNimiModelCatalog({ get, overwrite } as never)
     const models = await catalog.list()
     expect(models).toHaveLength(1)
-    expect(models[0]?.id).toBe('config.work')
-    expect(models[0]?.configRef).toBe('work')
+    expect(models[0]?.id).toBe('config.main')
+    expect(models[0]?.slotId).toBe('main')
     expect(models[0]?.revision).toBe('rev-1')
-    const info = await catalog.get('work')
-    expect(info.id).toBe('config.work')
-    expect(info.revisionIdentity).toMatch(/^[0-9a-f]{64}$/u)
-    expect(info.configuration).toEqual({ configRef: 'work', expectedRevision: 'rev-1' })
+    const info = await catalog.get('main')
+    expect(info.id).toBe('config.main')
+    expect('revisionIdentity' in info ? info.revisionIdentity : '').toMatch(/^[0-9a-f]{64}$/u)
+    expect('selection' in info ? info.selection : undefined).toEqual({ slotId: 'main', expectedRevision: 'rev-1' })
+    expect(overwrite).not.toHaveBeenCalled()
+    expect('ensureRouteConfig' in catalog).toBe(false)
   })
 
-  it('transcribes audio over Host<->Worker IPC via scenarioJobs', async () => {
+  it('transcribes audio over Host<->Worker IPC via artifacts.upload + scenarioJobs', async () => {
     const child = Object.assign(new ChildProcess(), {
       connected: true,
       send: vi.fn((_message: object, callback: (error: Error | null) => void) => { callback(null); return true }),
     })
+    const upload = vi.fn(async () => ({ artifactId: 'audio-art-1', sizeBytes: 10, mimeType: 'audio/mpeg' as const }))
     const submit = vi.fn(async () => ({
       job: {
         jobId: 'job-1',
         status: 'completed' as const,
-        transcriptionText: 'hello from nimi audio',
         transcription: { status: 'transcribed' as const, text: 'hello from nimi audio', language: 'en', words: [] },
       },
     }))
     const bridge = serveNimiText(child, {
       text: { streamTurn: vi.fn() },
-      artifacts: { upload: vi.fn() },
+      artifacts: { upload },
       scenarioJobs: { submit, get: vi.fn(), subscribe: vi.fn(), cancel: vi.fn() },
     } as never)
 
@@ -158,203 +168,72 @@ describe('Nimi text IPC server', () => {
       data: Buffer.from('fake-audio').toString('base64'),
       mimeType: 'audio/mpeg',
       language: 'en',
-      configRef: 'a'.repeat(32),
+      slotId: 'transcribe',
     })
     await vi.waitFor(() => expect(child.send).toHaveBeenCalledWith(expect.objectContaining({
       type: 'nimi-text-reply',
       id,
       transcription: expect.objectContaining({ text: 'hello from nimi audio', language: 'en' }),
     }), expect.any(Function)))
+    expect(upload).toHaveBeenCalledOnce()
     expect(submit).toHaveBeenCalledOnce()
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
       type: 'speech-transcribe',
       responseFormat: '',
-    }), { configRef: 'a'.repeat(32) })
+      inputs: [{ role: 'source', ref: { artifactId: 'audio-art-1' }, mediaKind: 'audio' }],
+    }), { selection: { slotId: 'transcribe' } })
+
+    // Legacy configRef alias is ignored; omitting slotId defaults to the declared transcribe slot.
+    const id2 = '00000000-0000-4000-8000-000000000002'
+    bridge.receive({
+      type: 'nimi-text',
+      operation: 'transcribe-audio',
+      id: id2,
+      data: Buffer.from('fake-audio').toString('base64'),
+      mimeType: 'audio/mpeg',
+      configRef: 'main',
+    })
+    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2))
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: 'speech-transcribe',
+    }), { selection: { slotId: 'transcribe' } })
     bridge.dispose()
   })
 
-  it('lists Cloud connectors/targets alongside Local loadout status and reuses or creates canonical AppAIConfig on demand', async () => {
-    const cloudTargetA = { provider: 'openai', providerModelId: 'gpt-6-luna', remoteModelCatalogId: 'cat-luna' }
-    const cloudTargetB = { provider: 'dashscope', providerModelId: 'qwen3.7-max', remoteModelCatalogId: 'cat-qwen' }
-    const implOpenai = { driverId: 'nimillm', implementationId: 'openai', driverDialect: 'openai' }
-    const implDashscope = { driverId: 'nimillm', implementationId: 'dashscope', driverDialect: 'openai-compatible' }
-    const audioIntent = {
-      capabilityContract: 'audio.transcribe',
-      requiredFeatures: [],
-      route: { oneofKind: 'cloud' as const, cloud: { connectorRef: 'conn-openai', providerModelTarget: {} } },
-    }
-    const store = new Map<string, {
-      record: { configRef: string; name: string; revision: string; isDefault: boolean }
-      capabilities: unknown[]
-      effective: unknown[]
-    }>([
-      ['main', {
-        record: { configRef: 'main', name: 'Default', revision: '7', isDefault: true },
-        capabilities: [
-          audioIntent,
-          {
-            capabilityContract: 'text.generate',
-            requiredFeatures: [],
-            route: { oneofKind: 'cloud', cloud: { connectorRef: 'conn-openai', implementation: implOpenai, providerModelTarget: cloudTargetA } },
-          },
-        ],
-        effective: [{
-          capabilityContract: 'text.generate',
-          state: 'ready',
-          resource: {
-            oneofKind: 'cloud',
-            cloud: {
-              connector: { connectorRef: 'conn-openai', label: 'openai', provider: 'openai' },
-              target: { label: 'gpt-6-luna', providerModelTarget: cloudTargetA, supportedFeatures: ['input.image'] },
-            },
-          },
-          reasons: [],
-        }],
-      }],
-    ])
-
-    let localReady = false
-    const overwrite = vi.fn(async (input: {
-      record?: { action: string; name?: string }
-      capabilities: { capabilityContract: string; route?: { oneofKind: string } }[]
-    }) => {
-      const ref = 'a'.repeat(32)
-      const name = input.record?.name ?? 'Created'
-      const record = { configRef: ref, name, revision: '1', isDefault: false }
-      const textCap = input.capabilities.find(capability => capability.capabilityContract === 'text.generate')
-      const isLocal = textCap?.route?.oneofKind === 'local'
-      store.set(ref, {
-        record,
-        capabilities: input.capabilities,
-        effective: [{
-          capabilityContract: 'text.generate',
-          state: 'ready',
-          resource: isLocal
-            ? { oneofKind: 'local', local: { loadoutRef: 'loc-1', label: 'Qwen3-8B', implementation: { implementationId: 'llama' }, configuredFeatures: [] } }
-            : { oneofKind: 'cloud', cloud: { connector: { connectorRef: 'conn-dash', label: 'dashscope', provider: 'dashscope' }, target: { label: 'qwen3.7-max', providerModelTarget: cloudTargetB, supportedFeatures: [] } } },
-          reasons: [],
-        }],
-      })
-      return { outcome: 'committed' as const, record, revision: '1', config: { capabilities: input.capabilities } }
-    })
-
-    const catalog = createNimiModelCatalog({
-      get: vi.fn(async (query?: { configRef?: string; includeRecords?: boolean }) => {
-        const entry = store.get(query?.configRef ?? 'main')!
-        return {
-          record: entry.record,
-          records: query?.includeRecords ? [...store.values()].map(v => v.record) : undefined,
-          revision: entry.record.revision,
-          config: { capabilities: entry.capabilities },
-          effectiveSelections: entry.effective,
-        }
-      }),
-      listOptions: vi.fn(async (query: { kind: string; connectorRef?: string }) => {
-        if (query.kind === 'local-loadouts') {
-          return {
-            kind: 'local-loadouts' as const,
-            options: localReady ? [{ loadoutRef: 'loc-1', label: 'Qwen3-8B', capabilityContract: 'text.generate', state: 'ready' as const, reasons: [], configuredFeatures: [] }] : [],
-            truncated: false,
-          }
-        }
-        if (query.kind === 'cloud-connectors') {
-          return {
-            kind: 'cloud-connectors' as const,
-            options: [
-              { connectorRef: 'conn-openai', label: 'openai', provider: 'openai', state: 'ready' as const, reasons: [] },
-              { connectorRef: 'conn-dash', label: 'dashscope', provider: 'dashscope', state: 'ready' as const, reasons: [] },
-            ],
-            truncated: false,
-          }
-        }
-        if (query.connectorRef === 'conn-openai') {
-          return {
-            kind: 'cloud-targets' as const,
-            options: [
-              {
-                connectorRef: 'conn-openai',
-                label: 'gpt-6-luna',
-                capabilityContract: 'text.generate',
-                implementation: implOpenai,
-                providerModelTarget: cloudTargetA,
-                supportedFeatures: ['input.image'],
-                textBehaviors: [{ kind: 'tool-use', implementationSupported: true, configurationState: 'configured', reasons: [], configuredToolUse: { supportsStream: true } }],
-                state: 'ready' as const,
-                reasons: [],
-              },
-              {
-                connectorRef: 'conn-openai',
-                label: 'gpt-5.4-nano',
-                capabilityContract: 'text.generate',
-                implementation: implOpenai,
-                providerModelTarget: { provider: 'openai', providerModelId: 'gpt-5.4-nano', remoteModelCatalogId: 'cat-nano' },
-                supportedFeatures: [],
-                textBehaviors: [{ kind: 'tool-use', implementationSupported: false, configurationState: 'unavailable', reasons: ['TEXT_BEHAVIOR_UNAVAILABLE'] }],
-                state: 'ready' as const,
-                reasons: [],
-              },
-            ],
-            truncated: false,
-          }
-        }
-        return {
-          kind: 'cloud-targets' as const,
-          options: [
-            { connectorRef: 'conn-dash', label: 'qwen3.7-max', capabilityContract: 'text.generate', implementation: implDashscope, providerModelTarget: cloudTargetB, supportedFeatures: [], state: 'ready' as const, reasons: [] },
-            {
-              connectorRef: 'conn-dash',
-              label: 'qwen3.8-flash',
-              capabilityContract: 'text.generate',
-              implementation: implDashscope,
-              providerModelTarget: { provider: 'dashscope', providerModelId: 'qwen3.8-flash', remoteModelCatalogId: 'cat-q38' },
-              supportedFeatures: [],
-              textBehaviors: [{ kind: 'tool-use', implementationSupported: true, configurationState: 'configured', reasons: [], configuredToolUse: { supportsStream: false } }],
-              state: 'ready' as const,
-              reasons: [],
-            },
-          ],
-          truncated: false,
-        }
+  it('reports unconfigured main slot gracefully without mutating aiConfig and rejects ad-hoc IPC writes', async () => {
+    const overwrite = vi.fn()
+    const missingCatalog = createNimiModelCatalog({
+      get: vi.fn(async () => {
+        throw Object.assign(new Error('not found'), { reasonCode: 'not-found' })
       }),
       overwrite,
     } as never)
 
-    const routes = await catalog.listRoutes()
-    expect(routes.local.available).toBe(false)
-    expect(routes.cloudConnectors.map(c => c.label)).toEqual(['openai', 'dashscope'])
-    expect(routes.cloudConnectors[0]?.targets.map(t => t.label)).toEqual(['gpt-6-luna'])
-    expect(routes.cloudConnectors[1]?.targets.map(t => t.label)).toEqual(['qwen3.7-max'])
-    expect(routes.cloudConnectors[0]?.targets[0]?.matchedConfigRef).toBe('main')
-
-    // Reuses existing config when Cloud target already matches `main`
-    const reused = await catalog.ensureRouteConfig({
-      route: 'cloud',
-      connectorRef: 'conn-openai',
-      targetKey: routes.cloudConnectors[0]!.targets[0]!.targetKey,
+    expect(await missingCatalog.list()).toEqual([])
+    expect(await missingCatalog.get()).toMatchObject({
+      id: 'config.main',
+      slotId: 'main',
+      ready: false,
+      routeKind: 'unset',
     })
-    expect(reused.created).toBe(false)
-    expect(reused.configRef).toBe('main')
     expect(overwrite).not.toHaveBeenCalled()
 
-    // Rejects Local when no local model is configured in Nimi Home
-    await expect(catalog.ensureRouteConfig({ route: 'local' })).rejects.toThrow('No ready on-device text model')
-
-    // Creates ONE canonical named AppAIConfig when choosing a brand new Cloud target, preserving audio.transcribe
-    const created = await catalog.ensureRouteConfig({
-      route: 'cloud',
-      connectorRef: 'conn-dash',
-      targetKey: routes.cloudConnectors[1]!.targets[0]!.targetKey,
+    const child = Object.assign(new ChildProcess(), {
+      connected: true,
+      send: vi.fn((_message: object, callback: (error: Error | null) => void) => { callback(null); return true }),
     })
-    expect(created.created).toBe(true)
-    expect(created.name).toBe('dashscope / qwen3.7-max')
-    expect(overwrite).toHaveBeenCalledOnce()
-    const createdCaps = overwrite.mock.calls[0]![0].capabilities as { capabilityContract: string }[]
-    expect(createdCaps.map(c => c.capabilityContract).sort()).toEqual(['audio.transcribe', 'text.generate'])
-
-    // Once Local becomes ready, ensureRouteConfig({ route: 'local' }) creates a Local AppAIConfig
-    localReady = true
-    const localRoutes = await catalog.listRoutes()
-    expect(localRoutes.local.available).toBe(true)
-    expect(localRoutes.local.label).toBe('Qwen3-8B')
+    const bridge = serveNimiText(
+      child,
+      { text: { streamTurn: vi.fn() }, artifacts: { upload: vi.fn(), read: vi.fn() } },
+      missingCatalog,
+    )
+    bridge.receive({ type: 'nimi-text', id, operation: 'ensure-route-config', route: 'local' })
+    expect(child.send).toHaveBeenCalledWith({
+      type: 'nimi-text-reply',
+      id,
+      error: { reasonCode: 'NIMI_TEXT_REQUEST_INVALID', actionHint: 'restart_the_app_request' },
+    }, expect.any(Function))
+    expect(overwrite).not.toHaveBeenCalled()
+    bridge.dispose()
   })
 })

@@ -301,7 +301,7 @@ describe('Nimi worker ecosystem plugin', () => {
     plugin.dispose()
   })
 
-  it('inherits active session configRef in nimi_transcribe_audio and appends events array in nimi.importHomeChat', async () => {
+  it('uses the declared transcribe slot in nimi_transcribe_audio instead of inheriting chat slot main, and appends events array in nimi.importHomeChat', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-nimi-eco-home-'))
     const homeDir = await mkdtemp(join(tmpdir(), 'dsh-nimi-eco-homedir-'))
     await writeFile(join(workspace, 'clip.wav'), Buffer.from('RIFF0000WAVE'))
@@ -339,13 +339,21 @@ describe('Nimi worker ecosystem plugin', () => {
 
       const plugin = installNimiEcosystemPlugin(ctx, { client, attachProcessRpc: false, homeDir })
 
-      // 1. nimi_transcribe_audio inherits active session configRef (`config.<ref>`) when args.configRef is omitted
+      // 1. nimi_transcribe_audio uses the declared `transcribe` slot even when active chat model is `config.main`
       const out = await tool('nimi_transcribe_audio').execute(
         { path: 'clip.wav' },
-        { signal: new AbortController().signal, agent: { id: SessionId('s-audio'), model: { current: () => ({ provider: 'nimi', model: 'config.audio-cfg-1' }) } } },
+        { signal: new AbortController().signal, agent: { id: SessionId('s-audio'), model: { current: () => ({ provider: 'nimi', model: 'config.main' }) } } },
       )
       expect(out).toMatchObject({ text: 'hello world', path: 'clip.wav' })
-      expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ configRef: 'audio-cfg-1' }), expect.any(AbortSignal))
+      expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ slotId: 'transcribe' }), expect.any(AbortSignal))
+      expect(transcribeAudio.mock.calls[0]?.[0]).not.toHaveProperty('configRef')
+
+      // Explicit slotId override still passes through cleanly
+      await tool('nimi_transcribe_audio').execute(
+        { path: 'clip.wav', slotId: 'custom_asr' },
+        { signal: new AbortController().signal, agent: { id: SessionId('s-audio'), model: { current: () => ({ provider: 'nimi', model: 'config.main' }) } } },
+      )
+      expect(transcribeAudio).toHaveBeenLastCalledWith(expect.objectContaining({ slotId: 'custom_asr' }), expect.any(AbortSignal))
 
       // 2. nimi.importHomeChat appends events array, refreshes projection cache, and deduplicates cleanly
       const payload = {

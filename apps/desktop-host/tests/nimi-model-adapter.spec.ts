@@ -25,10 +25,10 @@ describe('NimiModelAdapter', () => {
     await expect(collect(adapter.stream({ ...options, tools }))).rejects.toThrow('64 active tools')
     expect(calls).toBe(1)
   })
-  it('uses stable configRef model IDs, detects revision conflicts, and adopts latest revision cleanly', async () => {
+  it('uses stable slotId model IDs, detects revision conflicts, and adopts latest revision cleanly', async () => {
     const stableId = 'config.main'
     const legacyId = 'config.main.' + 'a'.repeat(64)
-    let configuration = { configRef: 'main', expectedRevision: '7' }
+    let selection = { slotId: 'main', expectedRevision: '7' }
     let revisionIdentity = 'a'.repeat(64)
     let targetLabel = 'cloud-work'
     const requests: NimiLocalAppTextTurnInput[] = []
@@ -37,19 +37,18 @@ describe('NimiModelAdapter', () => {
       yield { ...trace, type: 'completed', finishReason: 'stop' }
     }, undefined, async (_signal, ref) => {
       expect(ref).toBe('main')
-      return { id: stableId, configRef: 'main', revisionIdentity, name: 'Work', targetLabel, imageInput: false, streamCarriers: [], configuration }
+      return { id: stableId, configRef: 'main', revisionIdentity, name: 'Work', targetLabel, imageInput: false, streamCarriers: [], selection }
     }, async () => [{ id: stableId, configRef: 'main', name: 'Work', isDefault: true, targetLabel }])
     const directory = await adapter.listModels('nimi')
     expect(directory).toMatchObject([
-      { id: model.id, name: model.name, badge: { text: 'cloud-work' } },
       { id: stableId, name: 'Work', badge: { text: 'cloud-work' } },
     ])
     const options: GenerateOptions = { provider: 'nimi', model: stableId, messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }] }
     await collect(adapter.stream(options))
-    expect(requests.map(request => request.configuration)).toEqual([configuration])
+    expect(requests.map(request => request.selection)).toEqual([selection])
 
     // Revision drift fails closed with AI_CONFIG_REVISION_CONFLICT showing updated target label
-    configuration = { configRef: 'main', expectedRevision: '8' }
+    selection = { slotId: 'main', expectedRevision: '8' }
     revisionIdentity = 'b'.repeat(64)
     targetLabel = 'cloud-work-v2'
     await expect(collect(adapter.stream(options))).rejects.toThrow('cloud-work-v2')
@@ -62,7 +61,7 @@ describe('NimiModelAdapter', () => {
     await collect(adapter.stream(options))
     await collect(adapter.stream({ ...options, model: legacyId }))
     expect(requests).toHaveLength(3)
-    expect(requests[1]?.configuration).toEqual(configuration)
+    expect(requests[1]?.selection).toEqual(selection)
   })
 
   it('refreshes capacity and image support on each exact route lookup', async () => {
@@ -240,75 +239,72 @@ describe('NimiModelAdapter', () => {
     ])
   })
 
-  it('exposes deduplicated Saved, Local, and Cloud Connector provider groups and materializes selections to canonical configRef', async () => {
-    const ensureRouteConfig = vi.fn(async (req: { route: string; connectorRef?: string; targetKey?: string }) => ({
-      configRef: req.route === 'local' ? '1'.repeat(32) : '2'.repeat(32),
-      name: req.route === 'local' ? 'Local · Qwen3-8B' : 'dashscope / qwen3.7-max',
-      created: true,
-      modelInfo: { id: 'config.' + '2'.repeat(32), configRef: '2'.repeat(32), name: 'dashscope / qwen3.7-max', imageInput: false, streamCarriers: [] },
-    }))
-    const onCatalogChanged = vi.fn()
+  it('delegates exclusively to the declared main slot without ad-hoc slot creation and guides users when main is unconfigured', async () => {
+    let mainReady = false
+    const readInfo = vi.fn(async (_signal?: AbortSignal, ref?: string): Promise<NimiModelInfo> => {
+      expect(ref).toBe('main')
+      if (!mainReady) {
+        return { id: 'config.main', slotId: 'main', configRef: 'main', name: 'Coding & Chat Model', routeKind: 'unset', ready: false, imageInput: false, streamCarriers: [] }
+      }
+      return {
+        id: 'config.main',
+        slotId: 'main',
+        configRef: 'main',
+        name: 'gpt-6-luna',
+        routeKind: 'cloud',
+        connectorLabel: 'openai',
+        targetLabel: 'gpt-6-luna',
+        ready: true,
+        imageInput: true,
+        streamCarriers: [],
+        selection: { slotId: 'main', expectedRevision: '7' },
+      }
+    })
     const adapter = new NimiModelAdapter(
       model,
       async function* () { yield { ...trace, type: 'completed', finishReason: 'stop' } },
       undefined,
-      async () => ({ id: 'config.main', configRef: 'main', name: 'Default', targetLabel: 'gpt-6-luna', imageInput: false, streamCarriers: [] }),
-      undefined,
-      {
-        listRoutes: async () => ({
-          configs: [
-            { id: 'config.main', configRef: 'main', name: 'Default', isDefault: true, revision: '7', routeKind: 'cloud', connectorRef: 'c-openai', connectorLabel: 'openai', provider: 'openai', targetLabel: 'gpt-6-luna' },
-          ],
-          local: { available: true, state: 'ready', label: 'Qwen3-8B', loadoutRef: 'l-1', reasons: [], configuredFeatures: [] },
-          cloudConnectors: [{
-            connectorRef: 'c-dash',
-            label: 'dashscope',
-            provider: 'dashscope',
-            targets: [{ targetKey: '{"provider":"dashscope","providerModelId":"qwen3.7-max"}', label: 'qwen3.7-max', providerModelId: 'qwen3.7-max', supportedFeatures: ['input.image'] }],
-          }],
-        }),
-        ensureRouteConfig,
-        onCatalogChanged,
-      },
+      readInfo,
+      async () => mainReady
+        ? [{ id: 'config.main', configRef: 'main', name: 'Default', isDefault: true, revision: '7', routeKind: 'cloud', connectorRef: 'c-openai', connectorLabel: 'openai', provider: 'openai', targetLabel: 'gpt-6-luna' }]
+        : [],
     )
 
-    await adapter.refreshRoutes()
-    expect(adapter.providerIds()).toEqual(['nimi', 'nimi-local', 'nimi-cloud.c-dash'])
+    // Exposes only the single declared `nimi` provider (no virtual nimi-local / nimi-cloud.* writers)
+    expect(adapter.providerIds()).toEqual(['nimi'])
 
-    // Saved group has NO duplicate `configured` entry
-    const saved = await adapter.listModels('nimi')
-    expect(saved.map(m => m.id)).toEqual(['config.main'])
-    expect(saved[0]?.badge?.text).toBe('gpt-6-luna · openai')
+    // Unconfigured `main` falls back cleanly in listModels and fails closed with clear guidance on resolve/stream
+    expect(await adapter.listModels('nimi')).toEqual([model])
+    await expect(adapter.resolveModel('nimi', 'configured')).rejects.toThrow('main')
+    await expect(collect(adapter.stream({
+      provider: 'nimi',
+      model: 'configured',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
+    }))).rejects.toThrow('Nimi Models & Access')
 
-    // Local group exposes ready machine model
-    const localModels = await adapter.listModels('nimi-local')
-    expect(localModels).toMatchObject([{ id: 'local', name: 'Qwen3-8B' }])
-
-    // Cloud connector group exposes its models and resolves image capability without extra RPCs
-    const cloudModels = await adapter.listModels('nimi-cloud.c-dash')
-    expect(cloudModels).toMatchObject([{ name: 'qwen3.7-max' }])
-    const resolvedCloud = await adapter.resolveModel('nimi-cloud.c-dash', cloudModels[0]!.id)
-    expect(resolvedCloud.inputModalities).toEqual(['text', 'image'])
-
-    // Committing a Cloud selection materializes canonical `provider: 'nimi', model: 'config.<ref>'`
-    const committedCloud = await adapter.commitModelSelection('nimi-cloud.c-dash', cloudModels[0]!.id)
-    expect(committedCloud).toEqual({ provider: 'nimi', model: 'config.' + '2'.repeat(32) })
-    expect(ensureRouteConfig).toHaveBeenCalledWith({
-      route: 'cloud',
-      connectorRef: 'c-dash',
-      targetKey: cloudModels[0]!.id,
-    }, undefined)
-    expect(onCatalogChanged).toHaveBeenCalledOnce()
-
-    // Committing Local materializes canonical `provider: 'nimi', model: 'config.<ref>'`
-    const committedLocal = await adapter.commitModelSelection('nimi-local', 'local')
-    expect(committedLocal).toEqual({ provider: 'nimi', model: 'config.' + '1'.repeat(32) })
-
-    // Streaming directly against an uncommitted virtual route fails closed with a clear message
+    // Rejects any non-`nimi` virtual provider instead of writing ad-hoc slots behind the shell
+    await expect(adapter.commitModelSelection('nimi-cloud.c-dash', 'qwen3.7-max')).rejects.toThrow('main')
+    await expect(adapter.commitModelSelection('nimi-local', 'local')).rejects.toThrow('main')
     await expect(collect(adapter.stream({
       provider: 'nimi-cloud.c-dash',
-      model: cloudModels[0]!.id,
+      model: 'qwen3.7-max',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
-    }))).rejects.toThrow('named configuration')
+    }))).rejects.toThrow('main')
+
+    // Once `main` is configured via shell/Home, list/commit/resolve/stream bind cleanly to `config.main`
+    mainReady = true
+    const listed = await adapter.listModels('nimi')
+    expect(listed.map(m => m.id)).toEqual(['config.main'])
+    expect(listed[0]?.badge?.text).toBe('gpt-6-luna · openai')
+    expect(await adapter.commitModelSelection('nimi', 'configured')).toEqual({ provider: 'nimi', model: 'config.main' })
+    expect(await adapter.commitModelSelection('nimi', 'config.main')).toEqual({ provider: 'nimi', model: 'config.main' })
+    const resolved = await adapter.resolveModel('nimi', 'config.main')
+    expect(resolved.inputModalities).toEqual(['text', 'image'])
+    const chunks = await collect(adapter.stream({
+      provider: 'nimi',
+      model: 'config.main',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
+    }))
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
   })
 })

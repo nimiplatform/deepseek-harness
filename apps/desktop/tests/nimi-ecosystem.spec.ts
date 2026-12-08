@@ -1,7 +1,6 @@
 import { ChildProcess } from 'node:child_process'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  compileAiConfigOverwriteInput,
   installNimiActivityOpenHandler,
   NIMI_DSH_SESSION_PROVIDER_ID,
   parseNimiHomeChatExport,
@@ -264,7 +263,7 @@ describe('Nimi ecosystem host bridge', () => {
     expect(() => parseNimiHomeChatExport('{"format":"nimi.home-chat.v1","messages":[]}')).toThrow('neither messages nor a draft')
   })
 
-  it('unwraps Protobuf Struct fields on aiConfig read and compiles canonical SDK intents on overwrite', () => {
+  it('projects Wave D1 cloud targets on aiConfig read', () => {
     const rawSnapshot = {
       revision: '7',
       config: {
@@ -275,13 +274,10 @@ describe('Nimi ecosystem host bridge', () => {
             oneofKind: 'cloud' as const,
             cloud: {
               connectorRef: 'conn-1',
-              implementation: { driverId: 'nimillm', implementationId: 'openai', driverDialect: 'openai' },
-              providerModelTarget: {
-                fields: {
-                  provider: { kind: { oneofKind: 'stringValue', stringValue: 'openai' } },
-                  providerModelId: { kind: { oneofKind: 'stringValue', stringValue: 'gpt-6-luna' } },
-                  remoteModelCatalogId: { kind: { oneofKind: 'stringValue', stringValue: 'cat-1' } },
-                },
+              target: {
+                provider: 'openai',
+                modelId: 'gpt-6-luna',
+                targetSource: 'catalog' as const,
               },
             },
           },
@@ -296,29 +292,13 @@ describe('Nimi ecosystem host bridge', () => {
         oneofKind: 'cloud',
         cloud: {
           connectorRef: 'conn-1',
-          implementation: { driverId: 'nimillm', implementationId: 'openai', driverDialect: 'openai' },
-          providerModelTarget: {
+          target: {
             provider: 'openai',
-            providerModelId: 'gpt-6-luna',
-            remoteModelCatalogId: 'cat-1',
+            modelId: 'gpt-6-luna',
+            targetSource: 'catalog',
           },
         },
       },
     })
-
-    const compiled = compileAiConfigOverwriteInput({
-      expectedRevision: '7',
-      capabilities: [
-        projected.config!.capabilities![0]!,
-        {
-          capabilityContract: 'audio.transcribe',
-          requiredFeatures: [],
-          route: { oneofKind: 'local', local: {} },
-        },
-      ],
-    })
-    expect(compiled.capabilities).toHaveLength(2)
-    expect(compiled.capabilities[0]?.route.oneofKind).toBe('cloud')
-    expect(compiled.capabilities[1]?.route).toEqual({ oneofKind: 'local', local: {} })
   })
 })
