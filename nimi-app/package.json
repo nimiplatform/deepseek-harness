@@ -20,15 +20,16 @@
     "dev:web-renderer": "vite --config vite.web.config.ts",
     "sync": "nimi-app sync",
     "build:settings": "tsc --noEmit && vite build",
-    "build:web": "tsc --noEmit && vite build --config vite.web.config.ts --mode web-release",
+    "build:web": "tsc --noEmit && vite build --config vite.web.config.ts --mode web",
     "build:web:release": "tsc --noEmit && vite build --config vite.web.config.ts --mode web-release",
     "build:web:local": "tsc --noEmit && vite build --config vite.web.config.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@nimiplatform/sdk": "^0.24.0-rc.19",
-    "@nimiplatform/kit": "^0.24.0-rc.31"
+    "@nimiplatform/app-shell": "^0.24.0-rc.32",
+    "@nimiplatform/sdk": "^0.24.0-rc.20",
+    "@nimiplatform/kit": "^0.24.0-rc.32"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
@@ -39,7 +40,7 @@
     "tailwindcss": "^4.3.3",
     "vite": "^8.3.8",
     "typescript": "^6.0.3",
-    "@nimiplatform/app-tools": "^0.16.0-rc.36",
+    "@nimiplatform/app-tools": "^0.16.0-rc.37",
     "@nimiplatform/nimi-coding": "0.7.1"
   }
 }
