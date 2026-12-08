@@ -1,25 +1,101 @@
+schema_version: 2
 app_id: ai.nimi.dsh
 public_slug: deepseek-harness
-display_name: Nimi DSH
-version: 0.2.3
 profile: standalone
 manifest_role: submitted-input
+carriers:
+  - native
+  - web
+locales:
+  en:
+    display_name: Nimi DSH
+    summary: Choose a workspace on your PC, work through a task with a Nimi model, and continue the same conversation from a browser.
+  zh:
+    display_name: Nimi DSH
+    summary: 在主电脑选择工作区和 Nimi 模型，与助手一起完成任务。在浏览器打开同一会话，继续提问并查看结果。
+surface_tone: auto
 app_access:
   - runtime.consume
   - app.activity
-  - integration.provide
-  - integration.consume
-capability_contract_refs:
-  - text.generate
-  - audio.transcribe
-  - audio.synthesize
-required_standardized_feature_refs: []
+  - remote.tunnel
+ai_slots:
+  - slot_id: main
+    capability_contract: text.generate
+    label: Coding & Chat Model
+    description: Primary reasoning and coding assistant model for desktop sessions.
+    required: true
+  - slot_id: transcribe
+    capability_contract: audio.transcribe
+    label: Speech Transcription Model
+    description: Transcribe voice input into prompts inside desktop sessions.
+  - slot_id: speech
+    capability_contract: audio.synthesize
+    label: Speech Synthesis Model
+    description: Read assistant replies aloud using preset voices.
+remote_access:
+  mode: pc-app-tunnel
+  routes:
+    - path: /api/dsh/health
+      methods: [GET]
+      kind: http
+    - path: /api/dsh/sessions
+      methods: [GET, POST]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/history
+      methods: [GET]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/submit
+      methods: [POST]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/inputs/:requestId/status
+      methods: [GET]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/inputs/:requestId/answer
+      methods: [GET]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/inputs/:requestId/stop
+      methods: [POST]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/progress
+      methods: [GET]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/decision
+      methods: [GET, POST]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/files
+      methods: [GET]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/files/upload
+      methods: [POST]
+      kind: http
+    - path: /api/dsh/sessions/:sessionId/files/download
+      methods: [POST]
+      kind: http
 storage_policy:
   kind: app-owned-os-storage
   os_storage_disclosure:
     - path_pattern: <user-home>/.nimi-dsh/**
       purpose: Account-partitioned sessions, workspace files, and App settings.
       expected_size_band: Depends on the number and size of tasks.
+build:
+  output_dir: dist-web
+  build_command: pnpm run build:web
+  test_command: pnpm run test:app
+  targets:
+    windows-x86_64:
+      build_command: pnpm run build:electron:windows
+      payload_path: dist-electron-package
+      runtime_entry: payload/NimiDSH.exe
+    macos-aarch64:
+      build_command: pnpm run build:electron:macos
+      payload_path: dist-electron-package/NimiDSH.app
+      runtime_entry: payload/NimiDSH.app/Contents/MacOS/NimiDSH
+local_development:
+  electron:
+    renderer_origin: http://127.0.0.1:4143
+    host_source_directory: host
+  web:
+    command: pnpm run dev:web-renderer
 safety_profile:
   intended_audience: general
   content_descriptors: []
@@ -44,7 +120,6 @@ safety_profile:
     sensitive_data_categories: []
   high_impact_decision_uses: []
 metadata:
-  summary: Local coding and file-work agent harness adapted from DeepSeek Harness, powered by Nimi Home models with a remote Web companion.
   icon: icon.png
   release_notes: RELEASE_NOTES.md
   author: DeepSeek Harness contributors and Nimi Platform
@@ -64,10 +139,7 @@ metadata:
       surface_tone: dark
     locales:
       en:
-        display_name: Nimi DSH
         tagline: A desktop workspace for coding and file tasks
-        summary: Choose a workspace on your PC, work through a task with a Nimi model, and continue the same conversation from a
-          browser.
         highlights:
           - id: workspace-diff
             showcase_id: workspace-diff
@@ -82,9 +154,7 @@ metadata:
             title: Choose the model
             description: Keep named configurations and use the default for new desktop sessions.
       zh:
-        display_name: Nimi DSH
         tagline: 在桌面工作区与 AI 协作编写代码、处理文件
-        summary: 在主电脑选择工作区和 Nimi 模型，与助手一起完成任务。在浏览器打开同一会话，继续提问并查看结果。
         introduction_file: NIMI_APP.zh.md
         highlights:
           - id: workspace-diff
@@ -164,19 +234,3 @@ metadata:
           alt:
             en: Model configuration with local and cloud routes
             zh: 桌面的本地和云端模型配置界面
-local_development:
-  electron:
-    renderer_origin: http://127.0.0.1:4143
-    host_source_directory: host
-  web:
-    command: pnpm run dev:web-renderer
-    origin: ""
-    redirect_uri: ""
-    client_id: ""
-    local:
-      origin: https://127.0.0.1:4510
-      redirect_uri: https://127.0.0.1:4510/
-      client_id: ai.nimi.dsh.web.dev
-      realm_environment_id: dev
-      realm_url: http://127.0.0.1:3002
-      official_web_url: http://localhost:3000
