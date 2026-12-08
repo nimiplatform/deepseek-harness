@@ -19,23 +19,15 @@ import type {
 } from '@nimiplatform/sdk/app'
 import {
   nimiFailure,
-  type NimiEnsureRouteRequest,
-  type NimiEnsureRouteResult,
   type NimiModelChoice,
   type NimiModelInfo,
-  type NimiRouteCatalog,
 } from './nimi-text-client.ts'
 import type { NimiJsonObject } from '@nimiplatform/sdk/contracts'
 
-export const NIMI_LOCAL_PROVIDER_ID = 'nimi-local'
-export const NIMI_CLOUD_PROVIDER_PREFIX = 'nimi-cloud.'
-export const NIMI_LOCAL_UNCONFIGURED_MODEL_ID = 'local-unconfigured'
-
-export interface NimiModelAdapterRoutes {
-  listRoutes(signal?: AbortSignal): Promise<NimiRouteCatalog>
-  ensureRouteConfig(request: NimiEnsureRouteRequest, signal?: AbortSignal): Promise<NimiEnsureRouteResult>
-  onCatalogChanged?(): void
-}
+const MAIN_SLOT_ID = 'main'
+const MAIN_MODEL_ID = `config.${MAIN_SLOT_ID}`
+const UNCONFIGURED_MAIN_MESSAGE = 'No text model is configured for the "main" slot. Open Nimi Models & Access settings (use the Coding & Chat Model pill) or Nimi Home to configure it.'
+const SHELL_OWNED_SELECTION_MESSAGE = 'Text models are managed by Nimi. Open Nimi Models & Access settings (or Nimi Home) to select the model for the "main" slot.'
 
 type Message = NimiLocalAppTextTurnInput['messages'][number]
 type Item = NonNullable<Message['turnItems']>[number]
@@ -51,12 +43,12 @@ export type ParsedNimiModelId =
   | { readonly kind: 'named'; readonly configRef: string; readonly legacyHash?: string }
 
 /**
- * Parse stable Nimi model IDs (`configured`, `config.<configRef>`) and legacy hashed IDs
- * (`config.<configRef>.<sha256>`) so persisted sessions and subagent allowlists never crash.
+ * Parse stable Nimi model IDs (`configured`, `config.<slotId>`) and legacy hashed IDs
+ * (`config.<slotId>.<sha256>`) so persisted sessions and subagent allowlists never crash.
  */
 export function parseNimiModelId(model: string, defaultModelId: string): ParsedNimiModelId | undefined {
   if (model === defaultModelId) return { kind: 'default' }
-  const [, configRef, legacyHash] = /^config\.(main|[a-f0-9]{32})(?:\.([a-f0-9]{64}))?$/.exec(model) ?? []
+  const [, configRef, legacyHash] = /^config\.([a-z][a-z0-9_-]{0,31})(?:\.([a-f0-9]{64}))?$/.exec(model) ?? []
   return configRef === undefined ? undefined : { kind: 'named', configRef, ...(legacyHash === undefined ? {} : { legacyHash }) }
 }
 
@@ -87,22 +79,19 @@ function reasoningChoices(capabilities: NimiModelInfo['reasoningInput']) {
   return choices
 }
 
-function revisionsMatch(observed: ObservedRevision, current: NonNullable<NimiModelInfo['configuration']>, currentIdentity?: string): boolean {
-  if (observed.configRef !== current.configRef) return false
-  if (observed.expectedRevision !== current.expectedRevision) return false
+function revisionsMatch(observed: ObservedRevision, current: NonNullable<NimiModelInfo['selection']>, currentIdentity?: string): boolean {
+  if (observed.configRef !== (current.slotId ?? 'main')) return false
+  if (observed.expectedRevision !== (current.expectedRevision ?? '')) return false
   if ((observed.expectedLocalLoadoutRef ?? '') !== (current.expectedLocalLoadoutRef ?? '')) return false
   if ((observed.expectedLocalLoadoutRevision ?? '') !== (current.expectedLocalLoadoutRevision ?? '')) return false
   if (observed.revisionIdentity && currentIdentity && observed.revisionIdentity !== currentIdentity) return false
   return true
 }
 
-/** The caller supplies the Host channel. The adapter has no endpoint or credentials. */
+/** The caller supplies the Host channel. The adapter has no endpoint or credentials and never writes AI configs. */
 export class NimiModelAdapter extends LlmAdapter {
   private readonly observed = new Map<string, ObservedRevision>()
   private readonly adoptedLegacyModels = new Set<string>()
-  private cachedRoutes: NimiRouteCatalog | undefined
-  private cachedRoutesAt = 0
-  private pendingRoutes: Promise<NimiRouteCatalog> | undefined
 
   constructor(
     private readonly model: LlmModelInfo,
@@ -110,36 +99,11 @@ export class NimiModelAdapter extends LlmAdapter {
     private readonly resolveImage?: ResolveImage,
     private readonly readInfo?: (signal?: AbortSignal, configRef?: string) => Promise<NimiModelInfo>,
     private readonly listChoices?: () => Promise<readonly NimiModelChoice[]>,
-    private readonly routes?: NimiModelAdapterRoutes,
   ) { super() }
 
-  /** Refresh cached Cloud/Local route catalog from the Host and return it. */
-  async refreshRoutes(signal?: AbortSignal, force = true): Promise<NimiRouteCatalog | undefined> {
-    if (!this.routes) return undefined
-    const now = Date.now()
-    if (!force && this.cachedRoutes && now - this.cachedRoutesAt < 1500) {
-      return this.cachedRoutes
-    }
-    if (!force && this.pendingRoutes) {
-      return this.pendingRoutes
-    }
-    const loader = this.routes.listRoutes(signal).then((catalog) => {
-      this.cachedRoutes = catalog
-      this.cachedRoutesAt = Date.now()
-      return catalog
-    }).finally(() => {
-      if (this.pendingRoutes === loader) this.pendingRoutes = undefined
-    })
-    this.pendingRoutes = loader
-    return loader
-  }
-
-  /** Return all currently active provider IDs (saved configs + Local + ready Cloud connectors). */
+  /** Return the single declared Nimi provider ID (`nimi`). */
   providerIds(): string[] {
-    if (!this.routes) return [this.model.provider]
-    const cloudProviders = (this.cachedRoutes?.cloudConnectors ?? [])
-      .map(connector => `${NIMI_CLOUD_PROVIDER_PREFIX}${connector.connectorRef}`)
-    return [this.model.provider, NIMI_LOCAL_PROVIDER_ID, ...cloudProviders]
+    return [this.model.provider]
   }
 
   /**
@@ -154,6 +118,7 @@ export class NimiModelAdapter extends LlmAdapter {
       return
     }
     this.observed.delete(configRef)
+    this.observed.delete(MAIN_SLOT_ID)
     this.observed.delete(this.model.id)
     for (const legacyModel of [...this.adoptedLegacyModels]) {
       if (legacyModel.startsWith(`config.${configRef}.`)) this.adoptedLegacyModels.delete(legacyModel)
@@ -168,15 +133,6 @@ export class NimiModelAdapter extends LlmAdapter {
   }
 
   override providerInfo(provider: string) {
-    if (provider === NIMI_LOCAL_PROVIDER_ID) {
-      return { ...super.providerInfo(provider), name: 'Nimi Local', requestEnvelope: textEnvelope }
-    }
-    if (provider.startsWith(NIMI_CLOUD_PROVIDER_PREFIX)) {
-      const connectorRef = provider.slice(NIMI_CLOUD_PROVIDER_PREFIX.length)
-      const connector = this.cachedRoutes?.cloudConnectors.find(c => c.connectorRef === connectorRef)
-      const name = connector ? connector.label : connectorRef
-      return { ...super.providerInfo(provider), name, requestEnvelope: textEnvelope }
-    }
     return { ...super.providerInfo(provider), requestEnvelope: textEnvelope }
   }
 
@@ -198,151 +154,70 @@ export class NimiModelAdapter extends LlmAdapter {
   }
 
   override async listModels(provider: string): Promise<readonly LlmModelInfo[]> {
-    if (this.routes) {
-      const catalog = await this.refreshRoutes(undefined, false)
-      if (!catalog) return []
-      if (provider === this.model.provider) {
-        if (catalog.configs.length === 0) return [this.model]
-        return catalog.configs.map((choice) => {
-          const parsed = parseNimiModelId(choice.id, this.model.id)
-          const stableId = choice.configRef
-            ? `config.${choice.configRef}`
-            : parsed?.kind === 'named'
-              ? `config.${parsed.configRef}`
-              : choice.id
-          const badge = this.formatSavedBadge(choice)
-          const description = [choice.routeKind, choice.connectorLabel, choice.provider, choice.targetLabel]
-            .filter(Boolean)
-            .join(' ')
-          return {
-            provider,
-            id: stableId,
-            name: choice.name,
-            ...(description ? { description } : {}),
-            ...(badge ? { badge } : {}),
-          }
-        })
-      }
-      if (provider === NIMI_LOCAL_PROVIDER_ID) {
-        if (catalog.local.available) {
-          return [{
-            provider,
-            id: 'local',
-            name: catalog.local.label ?? 'Local model',
-            description: 'local on-device',
-            badge: { text: { zh: '本机', en: 'Local' }, tone: 'neutral' },
-          }]
-        }
-        return [{
-          provider,
-          id: NIMI_LOCAL_UNCONFIGURED_MODEL_ID,
-          name: 'Local model',
-          description: 'local on-device setup in nimi home',
-          badge: { text: { zh: '未配置', en: 'Not set' }, tone: 'neutral' },
-        }]
-      }
-      if (provider.startsWith(NIMI_CLOUD_PROVIDER_PREFIX)) {
-        const connectorRef = provider.slice(NIMI_CLOUD_PROVIDER_PREFIX.length)
-        const connector = catalog.cloudConnectors.find(c => c.connectorRef === connectorRef)
-        if (!connector) return []
-        return connector.targets.map(target => ({
-          provider,
-          id: target.targetKey,
-          name: target.label,
-          description: `cloud ${connector.label} ${connector.provider} ${target.providerModelId ?? ''}`.trim(),
-          badge: target.matchedConfigName
-            ? { text: target.matchedConfigName, tone: 'neutral' }
-            : { text: connector.provider, tone: 'neutral' },
-        }))
-      }
-      return []
-    }
-
     if (provider !== this.model.provider) return []
     const choices = this.listChoices ? await this.listChoices() : []
-    const display = (entry: LlmModelInfo, target?: string): LlmModelInfo => target && target !== entry.name
-      ? { ...entry, description: target, badge: { text: target, tone: 'neutral' } }
-      : entry
-    return [
-      display(this.model, choices.find(choice => choice.isDefault)?.targetLabel),
-      ...choices.map((choice) => {
-        const parsed = parseNimiModelId(choice.id, this.model.id)
-        const stableId = choice.configRef
-          ? `config.${choice.configRef}`
-          : parsed?.kind === 'named'
-            ? `config.${parsed.configRef}`
-            : choice.id
-        return display({ provider, id: stableId, name: choice.name }, choice.targetLabel)
-      }),
-    ]
+    const mainChoice = choices.find(choice => choice.configRef === MAIN_SLOT_ID || choice.isDefault) ?? choices[0]
+    if (!mainChoice) return [this.model]
+    const badge = this.formatSavedBadge(mainChoice)
+    const description = [mainChoice.routeKind, mainChoice.connectorLabel, mainChoice.provider, mainChoice.targetLabel]
+      .filter(Boolean)
+      .join(' ')
+    return [{
+      provider,
+      id: MAIN_MODEL_ID,
+      name: mainChoice.name,
+      ...(description ? { description } : {}),
+      ...(badge ? { badge } : {}),
+    }]
   }
 
   override async commitModelSelection(
     provider: string,
     model: string,
-    signal?: AbortSignal,
+    _signal?: AbortSignal,
   ): Promise<{ readonly provider: string; readonly model: string }> {
-    if (provider === this.model.provider) {
-      const parsed = parseNimiModelId(model, this.model.id)
-      if (parsed?.kind === 'named') {
-        return { provider, model: `config.${parsed.configRef}` }
-      }
-      if (parsed?.kind === 'default' && this.cachedRoutes?.configs.length) {
-        const defaultConfig = this.cachedRoutes.configs.find(c => c.isDefault) ?? this.cachedRoutes.configs[0]
-        if (defaultConfig?.configRef) {
-          return { provider, model: `config.${defaultConfig.configRef}` }
-        }
-      }
-      return { provider, model }
+    if (provider !== this.model.provider) {
+      throw LlmError.fromFailure({
+        code: 'AI_CONFIG_INVALID',
+        message: SHELL_OWNED_SELECTION_MESSAGE,
+      })
     }
-    if (!this.routes) {
-      throw new LlmError('Select a model configured for this application in Nimi Home.', 'NO_ADAPTER')
+    const parsed = parseNimiModelId(model, this.model.id)
+    if (!parsed) {
+      throw LlmError.fromFailure({
+        code: 'AI_CONFIG_INVALID',
+        message: SHELL_OWNED_SELECTION_MESSAGE,
+      })
     }
-    if (provider === NIMI_LOCAL_PROVIDER_ID) {
-      if (model === NIMI_LOCAL_UNCONFIGURED_MODEL_ID) {
-        throw LlmError.fromFailure({
-          code: 'NIMI_LOCAL_MODEL_NOT_CONFIGURED',
-          message: 'Configure an on-device text model in Nimi Home first.',
-        })
-      }
-      const ensured = await this.routes.ensureRouteConfig({ route: 'local' }, signal)
-      this.cachedRoutesAt = 0
-      this.routes.onCatalogChanged?.()
-      return { provider: this.model.provider, model: `config.${ensured.configRef}` }
-    }
-    if (provider.startsWith(NIMI_CLOUD_PROVIDER_PREFIX)) {
-      const connectorRef = provider.slice(NIMI_CLOUD_PROVIDER_PREFIX.length)
-      const ensured = await this.routes.ensureRouteConfig({ route: 'cloud', connectorRef, targetKey: model }, signal)
-      this.cachedRoutesAt = 0
-      this.routes.onCatalogChanged?.()
-      return { provider: this.model.provider, model: `config.${ensured.configRef}` }
-    }
-    throw new LlmError('Select a model configured for this application in Nimi Home.', 'NO_ADAPTER')
+    return { provider, model: MAIN_MODEL_ID }
   }
 
   private async selection(provider: string, model: string, signal?: AbortSignal, enforceRevision = false) {
-    if (provider === NIMI_LOCAL_PROVIDER_ID || provider.startsWith(NIMI_CLOUD_PROVIDER_PREFIX)) {
-      throw new LlmError('Select or save this Nimi route as a named configuration before using it directly.', 'NO_ADAPTER')
-    }
     const parsed = parseNimiModelId(model, this.model.id)
     if (provider !== this.model.provider || !parsed || (parsed.kind === 'named' && !this.readInfo)) {
-      throw new LlmError('Select a model configured for this application in Nimi Home.', 'NO_ADAPTER')
+      throw LlmError.fromFailure({
+        code: 'AI_CONFIG_INVALID',
+        message: SHELL_OWNED_SELECTION_MESSAGE,
+      })
     }
-    const requestedRef = parsed.kind === 'named' ? parsed.configRef : undefined
-    const info = await this.readInfo?.(signal, requestedRef)
+    const info = await this.readInfo?.(signal, MAIN_SLOT_ID)
     if (info?.ready === false) {
-      throw LlmError.fromFailure({ code: 'AI_CONFIG_INVALID', message: 'Open Nimi settings and choose an available text model.' })
+      throw LlmError.fromFailure({
+        code: 'AI_CONFIG_INVALID',
+        message: UNCONFIGURED_MAIN_MESSAGE,
+      })
     }
     if (!info) return info
 
-    const configKey = info.configuration?.configRef ?? requestedRef ?? this.model.id
-    const currentConfig = info.configuration
+    const configKey = info.selection?.slotId ?? MAIN_SLOT_ID
+    const currentConfig = info.selection
 
-    // Backward-compat legacy hashed model IDs (`config.<ref>.<sha256>`): detect hash drift unless explicitly adopted.
+    // Backward-compat legacy hashed model IDs (`config.<slotId>.<sha256>`): detect hash drift unless explicitly adopted.
     if (parsed.kind === 'named' && parsed.legacyHash !== undefined) {
       const legacyAdopted = this.adoptedLegacyModels.has('*')
         || this.adoptedLegacyModels.has(model)
         || this.adoptedLegacyModels.has(`config.${parsed.configRef}.*`)
+        || this.adoptedLegacyModels.has(`config.${MAIN_SLOT_ID}.*`)
       const currentIdentity = info.revisionIdentity ?? (info.id?.startsWith(`config.${parsed.configRef}.`) ? info.id.slice(`config.${parsed.configRef}.`.length) : undefined)
       if (!legacyAdopted && currentIdentity !== undefined && currentIdentity !== parsed.legacyHash) {
         throw LlmError.fromFailure({
@@ -350,7 +225,7 @@ export class NimiModelAdapter extends LlmAdapter {
           message: `This Nimi configuration changed${info.targetLabel ? ` (now "${info.targetLabel}")` : ''}. Adopt the updated configuration to continue.`,
           diagnostics: {
             reasonCode: 'AI_CONFIG_REVISION_CONFLICT',
-            configRef: parsed.configRef,
+            slotId: configKey,
             ...(currentConfig?.expectedRevision ? { latestRevision: currentConfig.expectedRevision } : {}),
             ...(info.targetLabel ? { targetLabel: info.targetLabel } : {}),
           },
@@ -366,7 +241,7 @@ export class NimiModelAdapter extends LlmAdapter {
           message: `This Nimi configuration changed${info.targetLabel ? ` (now "${info.targetLabel}")` : ''}. Adopt the updated configuration to continue.`,
           diagnostics: {
             reasonCode: 'AI_CONFIG_REVISION_CONFLICT',
-            configRef: currentConfig.configRef,
+            slotId: currentConfig.slotId ?? configKey,
             previousRevision: prior.expectedRevision,
             ...(currentConfig.expectedRevision ? { latestRevision: currentConfig.expectedRevision } : {}),
             ...(info.targetLabel ? { targetLabel: info.targetLabel } : {}),
@@ -375,7 +250,7 @@ export class NimiModelAdapter extends LlmAdapter {
       }
       if (prior === undefined) {
         this.observed.set(configKey, {
-          configRef: currentConfig.configRef,
+          configRef: currentConfig.slotId ?? configKey,
           expectedRevision: currentConfig.expectedRevision ?? '',
           ...(currentConfig.expectedLocalLoadoutRef ? { expectedLocalLoadoutRef: currentConfig.expectedLocalLoadoutRef } : {}),
           ...(currentConfig.expectedLocalLoadoutRevision
@@ -390,31 +265,6 @@ export class NimiModelAdapter extends LlmAdapter {
   }
 
   override async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    if (provider === NIMI_LOCAL_PROVIDER_ID) {
-      const catalog = this.cachedRoutes ?? await this.refreshRoutes(signal, false)
-      const local = catalog?.local
-      return {
-        provider,
-        id: model,
-        name: local?.available ? (local.label ?? 'Local model') : 'Local model',
-        inputModalities: local?.configuredFeatures.includes('input.image') ? ['text', 'image'] : ['text'],
-      }
-    }
-    if (provider.startsWith(NIMI_CLOUD_PROVIDER_PREFIX)) {
-      const catalog = this.cachedRoutes ?? await this.refreshRoutes(signal, false)
-      const connectorRef = provider.slice(NIMI_CLOUD_PROVIDER_PREFIX.length)
-      const connector = catalog?.cloudConnectors.find(c => c.connectorRef === connectorRef)
-      const target = connector?.targets.find(t => t.targetKey === model)
-      if (!target) {
-        throw new LlmError('Selected Nimi Cloud model is unavailable. Refresh models to try again.', 'NO_ADAPTER')
-      }
-      return {
-        provider,
-        id: model,
-        name: target.label,
-        inputModalities: target.supportedFeatures.includes('input.image') ? ['text', 'image'] : ['text'],
-      }
-    }
     const info = await this.selection(provider, model, signal, false)
     if (!info) return this.model
     const choices = reasoningChoices(info.reasoningInput)
@@ -444,10 +294,10 @@ export class NimiModelAdapter extends LlmAdapter {
     const blocks = new Map<number, ContentBlock>()
     const continuity: { itemIndex: number; carrier: Continuity }[] = []
     const indices: number[] = []
-    const turnInput = {
+    const turnInput: NimiLocalAppTextTurnInput = {
       ...input,
       ...(reasoning ? { reasoning } : {}),
-      ...(info?.configuration ? { configuration: info.configuration } : {}),
+      ...(info?.selection ? { selection: info.selection } : {}),
     }
     for await (const event of this.streamTurn(turnInput, options.signal)) {
       switch (event.type) {

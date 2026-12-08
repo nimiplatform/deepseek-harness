@@ -135,7 +135,7 @@ export interface NimiEcosystemClient {
     readonly mimeType: string
     readonly language?: string
     readonly prompt?: string
-    readonly configRef?: string
+    readonly slotId?: string
   }, signal?: AbortSignal): Promise<{ readonly text: string }>
 }
 
@@ -612,7 +612,7 @@ export function createProcessNimiEcosystemClient(): NimiEcosystemClient {
       mimeType: input.mimeType,
       ...(input.language ? { language: input.language } : {}),
       ...(input.prompt ? { prompt: input.prompt } : {}),
-      ...(input.configRef ? { configRef: input.configRef } : {}),
+      ...(input.slotId ? { slotId: input.slotId } : {}),
     }, signal),
   }
 }
@@ -952,7 +952,7 @@ export function installNimiEcosystemPlugin(
           path: { type: 'string', minLength: 1, description: 'Workspace-relative path to the audio file (<= 25 MiB).' },
           language: { type: 'string', description: 'Optional BCP-47 language hint (e.g. en, zh).' },
           prompt: { type: 'string', description: 'Optional vocabulary or transcription guidance.' },
-          configRef: { type: 'string', description: 'Optional Nimi AI config ref to use for transcription.' },
+          slotId: { type: 'string', description: 'Optional Nimi AI slot ID to use for transcription (defaults to "transcribe").' },
         },
         additionalProperties: false,
       },
@@ -978,7 +978,7 @@ export function installNimiEcosystemPlugin(
           readonly path?: string
           readonly language?: string
           readonly prompt?: string
-          readonly configRef?: string
+          readonly slotId?: string
         }
         const relPath = typeof args.path === 'string' ? args.path.trim() : ''
         if (!relPath) throw new Error('path is required')
@@ -989,22 +989,13 @@ export function installNimiEcosystemPlugin(
         if (info.size > MAX_AUDIO_BYTES) throw new Error('Audio file exceeds 25 MiB limit')
         const mimeType = guessAudioMimeType(targetReal) ?? 'audio/mpeg'
         const bytes = await readFile(targetReal)
-        const explicitConfigRef = typeof args.configRef === 'string' && args.configRef.trim() ? args.configRef.trim() : undefined
-        const agent = exec.agent as { model?: { current?: () => { provider?: string; model?: string } | undefined } } | undefined
-        const currentModel = agent?.model?.current?.()
-        let sessionConfigRef: string | undefined
-        if (currentModel?.provider === 'nimi' && typeof currentModel.model === 'string' && currentModel.model.startsWith('config.')) {
-          const rest = currentModel.model.slice('config.'.length)
-          const dot = rest.indexOf('.')
-          sessionConfigRef = (dot > 0 ? rest.slice(0, dot) : rest).trim() || undefined
-        }
-        const resolvedConfigRef = explicitConfigRef ?? sessionConfigRef
+        const explicitSlotId = typeof args.slotId === 'string' && args.slotId.trim() ? args.slotId.trim() : undefined
         const result = await client.transcribeAudio({
           audioBytesBase64: bytes.toString('base64'),
           mimeType,
           ...(typeof args.language === 'string' && args.language.trim() ? { language: args.language.trim() } : {}),
           ...(typeof args.prompt === 'string' && args.prompt.trim() ? { prompt: args.prompt.trim() } : {}),
-          ...(resolvedConfigRef ? { configRef: resolvedConfigRef } : {}),
+          slotId: explicitSlotId ?? 'transcribe',
         }, exec.signal)
         return { text: result.text, path: relativePosix, mimeType, bytes: bytes.byteLength }
       },

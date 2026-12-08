@@ -20,11 +20,9 @@ import { installPlatformSessionPublisher } from './platform-session.ts'
 import { installOperationDiagnostics } from './operation-diagnostics.ts'
 import { DesktopAuthenticationEnd, receiveDesktopSecret } from './authentication.ts'
 import * as DesktopAuthentication from '@deepseek-ai/dsh-host-authentication-desktop'
-import { NIMI_LOCAL_PROVIDER_ID, NimiModelAdapter } from './nimi-model-adapter.ts'
+import { NimiModelAdapter } from './nimi-model-adapter.ts'
 import {
-  ensureNimiRouteConfig,
   listNimiModels,
-  listNimiRoutes,
   readNimiModelInfo,
   streamNimiText,
   uploadNimiImage,
@@ -217,47 +215,22 @@ async function main(): Promise<void> {
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
   if (process.env.DSH_NIMI_TEXT === '1') {
-    let syncInFlight: Promise<void> | undefined
-    let registeredProviders: string[] = ['nimi', NIMI_LOCAL_PROVIDER_ID]
-    const syncNimiProviders = (): Promise<void> => {
-      syncInFlight ??= (async () => {
-        try {
-          await nimiAdapter.refreshRoutes(undefined, true)
-          const nextProviders = nimiAdapter.providerIds()
-          const changed = nextProviders.length !== registeredProviders.length
-            || nextProviders.some((id, idx) => id !== registeredProviders[idx])
-          if (changed) {
-            registeredProviders = nextProviders
-            registration.replace(nextProviders)
-          } else {
-            for (const provider of registeredProviders) ctx.emit('llm/models-updated', provider)
-          }
-        } catch {
-          for (const provider of registeredProviders) ctx.emit('llm/models-updated', provider)
-        } finally {
-          syncInFlight = undefined
-        }
-      })()
-      return syncInFlight
-    }
     const nimiAdapter = new NimiModelAdapter({
       provider: 'nimi', id: 'configured', name: 'Nimi Home model',
     }, streamNimiText, async (ref, signal) => {
       const image = await ctx.attachments.readImage(ref, signal)
       return uploadNimiImage(image.data, image.ref.mediaType, signal)
-    }, readNimiModelInfo, listNimiModels, {
-      listRoutes: listNimiRoutes,
-      ensureRouteConfig: ensureNimiRouteConfig,
-      onCatalogChanged: () => { void syncNimiProviders() },
-    })
-    const registration = ctx.llm.registerAdapter(registeredProviders, nimiAdapter)
-    control.refreshNimiModels = () => { ctx.emit('nimi/speech-config-changed'); void syncNimiProviders() }
+    }, readNimiModelInfo, listNimiModels)
+    ctx.llm.registerAdapter(['nimi'], nimiAdapter)
+    control.refreshNimiModels = () => {
+      ctx.emit('nimi/speech-config-changed')
+      ctx.emit('llm/models-updated', 'nimi')
+    }
     control.adoptNimiRevision = (configRef) => {
       ctx.emit('nimi/speech-config-changed')
       nimiAdapter.adoptLatestRevision(configRef)
-      void syncNimiProviders()
+      ctx.emit('llm/models-updated', 'nimi')
     }
-    await syncNimiProviders().catch(() => undefined)
     installNimiSpeech(ctx)
     const ecosystem = installNimiEcosystemPlugin(ctx)
     ctx.effect(() => () => { ecosystem.dispose() }, 'desktop-host: nimi ecosystem plugin')

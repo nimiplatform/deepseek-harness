@@ -2,16 +2,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/electron/main'
-import {
-  createNimiCloudAIConfigCapabilityIntent,
-  createNimiLocalAIConfigCapabilityIntent,
-  runtimeAIConfigStructToJson,
-} from '@nimiplatform/sdk/ai'
+import { runtimeAIConfigStructToJson } from '@nimiplatform/sdk/ai'
 import type { NimiIntegrationCall, NimiIntegrationTarget, NimiAppActivityPutInput } from '@nimiplatform/sdk/app'
 import { extractNimiErrorFields } from '@nimiplatform/sdk/types'
 import type {
   NimiDesktopAiConfigIntent,
-  NimiDesktopAiConfigOverwriteInput,
   NimiDesktopAiConfigSnapshot,
   NimiDesktopIntegrationTargetView,
 } from './ipc.ts'
@@ -32,6 +27,30 @@ function unwrapStructLike(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>
 }
 
+function normalizeCloudTargetForUi(raw: unknown): {
+  provider: string
+  modelId: string
+  wireDialect?: string
+  targetSource: 'catalog' | 'discovered' | 'direct'
+  providerBindingId?: string
+} {
+  const unwrapped = unwrapStructLike(raw) ?? {}
+  const provider = typeof unwrapped.provider === 'string' ? unwrapped.provider : ''
+  const modelId = typeof unwrapped.modelId === 'string' ? unwrapped.modelId : ''
+  const targetSource = unwrapped.targetSource === 'catalog' || unwrapped.targetSource === 'discovered' || unwrapped.targetSource === 'direct'
+    ? unwrapped.targetSource
+    : 'catalog'
+  return {
+    provider,
+    modelId,
+    ...(typeof unwrapped.wireDialect === 'string' && unwrapped.wireDialect ? { wireDialect: unwrapped.wireDialect } : {}),
+    targetSource,
+    ...(typeof unwrapped.providerBindingId === 'string' && unwrapped.providerBindingId
+      ? { providerBindingId: unwrapped.providerBindingId }
+      : {}),
+  }
+}
+
 function projectAiConfigIntentForUi(raw: unknown): NimiDesktopAiConfigIntent {
   const intent = raw as Record<string, unknown>
   const capabilityContract = typeof intent.capabilityContract === 'string' ? intent.capabilityContract : ''
@@ -42,10 +61,6 @@ function projectAiConfigIntentForUi(raw: unknown): NimiDesktopAiConfigIntent {
   const route = intent.route as Record<string, unknown> | undefined
   if (route?.oneofKind === 'cloud' && typeof route.cloud === 'object' && route.cloud !== null) {
     const cloud = route.cloud as Record<string, unknown>
-    const providerModelTarget = unwrapStructLike(cloud.providerModelTarget) ?? {}
-    const implementation = typeof cloud.implementation === 'object' && cloud.implementation !== null && !Array.isArray(cloud.implementation)
-      ? cloud.implementation as Record<string, unknown>
-      : undefined
     return {
       capabilityContract,
       requiredFeatures,
@@ -54,8 +69,7 @@ function projectAiConfigIntentForUi(raw: unknown): NimiDesktopAiConfigIntent {
         oneofKind: 'cloud',
         cloud: {
           connectorRef: typeof cloud.connectorRef === 'string' ? cloud.connectorRef : '',
-          ...(implementation ? { implementation } : {}),
-          providerModelTarget,
+          target: normalizeCloudTargetForUi(cloud.target),
         },
       },
     }
@@ -94,41 +108,6 @@ export function projectAiConfigSnapshotForUi<T extends { config?: { capabilities
       capabilities: snapshot.config.capabilities.map(projectAiConfigIntentForUi),
     },
   }
-}
-
-/** Compile plain-JSON UI capability intents into canonical SDK AIConfig intents with Protobuf Structs. */
-export function compileAiConfigOverwriteInput(
-  input: NimiDesktopAiConfigOverwriteInput,
-): Parameters<NimiElectronAppBusinessServices['aiConfig']['overwrite']>[0] {
-  const capabilities = (Array.isArray(input.capabilities) ? input.capabilities : []).flatMap((intent) => {
-    const defaults = intent.defaults && Object.keys(intent.defaults).length > 0
-      ? intent.defaults as Record<string, never>
-      : undefined
-    if (intent.route.oneofKind === 'cloud') {
-      const target = unwrapStructLike(intent.route.cloud.providerModelTarget) ?? {}
-      return [createNimiCloudAIConfigCapabilityIntent({
-        capabilityContract: intent.capabilityContract,
-        connectorRef: intent.route.cloud.connectorRef,
-        requiredFeatures: intent.requiredFeatures,
-        ...(defaults ? { defaults } : {}),
-        implementation: intent.route.cloud.implementation as never,
-        providerModelTarget: target as never,
-      })]
-    }
-    if (intent.route.oneofKind === 'local') {
-      return [createNimiLocalAIConfigCapabilityIntent({
-        capabilityContract: intent.capabilityContract,
-        requiredFeatures: intent.requiredFeatures,
-        ...(defaults ? { defaults } : {}),
-      })]
-    }
-    return []
-  })
-  return {
-    ...(input.record ? { record: input.record } : {}),
-    expectedRevision: input.expectedRevision,
-    capabilities,
-  } as Parameters<NimiElectronAppBusinessServices['aiConfig']['overwrite']>[0]
 }
 
 const MAX_INTEGRATION_INPUT_BYTES = 128 * 1024

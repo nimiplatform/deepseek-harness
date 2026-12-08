@@ -1,6 +1,7 @@
 /** Pull Nimi text, image, model-catalog, and audio transcription calls on the private parent/child IPC connection. */
 import { randomUUID } from 'node:crypto'
-import type { NimiLocalAppAIConfigClient, NimiLocalAppArtifactUploadMime, NimiLocalAppTextTurnEvent, NimiLocalAppTextTurnInput } from '@nimiplatform/sdk/app'
+import type { NimiReasoningInputCapabilities } from '@nimiplatform/sdk/ai'
+import type { NimiLocalAppArtifactUploadMime, NimiLocalAppTextTurnEvent, NimiLocalAppTextTurnInput } from '@nimiplatform/sdk/app'
 import type { NimiErrorFields } from '@nimiplatform/sdk/types'
 import { LlmError, type LlmFailure } from '@deepseek-ai/dsh-llm'
 
@@ -8,6 +9,7 @@ export type NimiRouteKind = 'cloud' | 'local' | 'unset'
 
 export type NimiModelInfo = {
   id?: string
+  slotId?: string
   configRef?: string
   revisionIdentity?: string
   name?: string
@@ -18,11 +20,11 @@ export type NimiModelInfo = {
   targetKey?: string
   targetLabel?: string
   ready?: boolean
-  configuration?: NimiLocalAppTextTurnInput['configuration']
+  selection?: NimiLocalAppTextTurnInput['selection']
   imageInput: boolean
   contextWindow?: number
   requestCapacityFloorTokens?: number
-  reasoningInput?: Awaited<ReturnType<NimiLocalAppAIConfigClient['get']>>['effectiveSelections'][number]['reasoningInput']
+  reasoningInput?: NimiReasoningInputCapabilities
   streamCarriers: readonly { kind: string; version: number }[]
 }
 
@@ -41,49 +43,6 @@ export type NimiModelChoice = {
   localLoadoutRevision?: string
 }
 
-export type NimiLocalRouteEntry = {
-  readonly available: boolean
-  readonly state: 'ready' | 'missing' | 'blocked'
-  readonly label?: string
-  readonly loadoutRef?: string
-  readonly reasons: readonly string[]
-  readonly configuredFeatures: readonly string[]
-  readonly matchedConfigRef?: string
-}
-
-export type NimiCloudTargetEntry = {
-  readonly targetKey: string
-  readonly label: string
-  readonly providerModelId?: string
-  readonly supportedFeatures: readonly string[]
-  readonly matchedConfigRef?: string
-  readonly matchedConfigName?: string
-}
-
-export type NimiCloudConnectorGroup = {
-  readonly connectorRef: string
-  readonly label: string
-  readonly provider: string
-  readonly targets: readonly NimiCloudTargetEntry[]
-}
-
-export type NimiRouteCatalog = {
-  readonly configs: readonly NimiModelChoice[]
-  readonly local: NimiLocalRouteEntry
-  readonly cloudConnectors: readonly NimiCloudConnectorGroup[]
-}
-
-export type NimiEnsureRouteRequest =
-  | { readonly route: 'local' }
-  | { readonly route: 'cloud'; readonly connectorRef: string; readonly targetKey: string }
-
-export type NimiEnsureRouteResult = {
-  readonly configRef: string
-  readonly name: string
-  readonly created: boolean
-  readonly modelInfo: NimiModelInfo
-}
-
 export type NimiAudioTranscriptionResult = {
   readonly jobId: string
   readonly text: string
@@ -97,8 +56,6 @@ type Reply = {
   route?: 'local' | 'cloud' | null
   audio?: { data: string; mimeType: string }
   choices?: readonly NimiModelChoice[]
-  routeCatalog?: NimiRouteCatalog
-  ensured?: NimiEnsureRouteResult
   modelInfo?: NimiModelInfo
   transcription?: NimiAudioTranscriptionResult
   type: 'nimi-text-reply'
@@ -152,7 +109,7 @@ export async function transcribeNimiAudio(
     readonly language?: string
     readonly prompt?: string
     readonly timestamps?: boolean
-    readonly configRef?: string
+    readonly slotId?: string
   },
   signal?: AbortSignal,
 ): Promise<NimiAudioTranscriptionResult> {
@@ -163,7 +120,7 @@ export async function transcribeNimiAudio(
     ...(input.language ? { language: input.language } : {}),
     ...(input.prompt ? { prompt: input.prompt } : {}),
     ...(input.timestamps === undefined ? {} : { timestamps: input.timestamps }),
-    ...(input.configRef ? { configRef: input.configRef } : {}),
+    ...(input.slotId ? { slotId: input.slotId } : {}),
   }, signal)
   if (reply.error) {
     throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_AUDIO_TRANSCRIBE_FAILED'))
@@ -180,32 +137,8 @@ export async function listNimiModels(): Promise<readonly NimiModelChoice[]> {
   return reply.choices
 }
 
-/** Read full Cloud connectors/targets, Local loadout state, and saved AIConfigs from the Host. */
-export async function listNimiRoutes(signal?: AbortSignal): Promise<NimiRouteCatalog> {
-  const reply = await callHost({ operation: 'route-catalog' }, signal)
-  if (reply.error) throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_MODEL_INFO_UNAVAILABLE'))
-  if (!reply.routeCatalog) throw new Error('The Nimi Host did not return the model route catalog.')
-  return reply.routeCatalog
-}
-
-/** Reuse or create a canonical AppAIConfig for a selected Cloud target or Local route. */
-export async function ensureNimiRouteConfig(
-  request: NimiEnsureRouteRequest,
-  signal?: AbortSignal,
-): Promise<NimiEnsureRouteResult> {
-  const reply = await callHost(
-    request.route === 'local'
-      ? { operation: 'ensure-route-config', route: 'local' }
-      : { operation: 'ensure-route-config', route: 'cloud', connectorRef: request.connectorRef, targetKey: request.targetKey },
-    signal,
-  )
-  if (reply.error) throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_ROUTE_CONFIG_FAILED'))
-  if (!reply.ensured) throw new Error('The Nimi Host did not return the ensured configuration.')
-  return reply.ensured
-}
-
-export async function readNimiModelInfo(signal?: AbortSignal, configRef?: string): Promise<NimiModelInfo> {
-  const reply = await callHost({ operation: 'model-info', ...(configRef ? { configRef } : {}) }, signal)
+export async function readNimiModelInfo(signal?: AbortSignal, slotId?: string): Promise<NimiModelInfo> {
+  const reply = await callHost({ operation: 'model-info', ...(slotId ? { slotId } : {}) }, signal)
   if (reply.error) throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_MODEL_INFO_UNAVAILABLE'))
   if (!reply.modelInfo) throw new Error('The Nimi Host did not return model information.')
   return reply.modelInfo
@@ -214,13 +147,10 @@ export async function readNimiModelInfo(signal?: AbortSignal, configRef?: string
 type HostRequest =
   | { operation: 'speech-route'; capability: SpeechCapability }
   | { operation: 'synthesize-audio'; prompt: string; voice: string }
-  | { operation: 'model-info'; configRef?: string }
+  | { operation: 'model-info'; slotId?: string }
   | { operation: 'model-list' }
-  | { operation: 'route-catalog' }
-  | { operation: 'ensure-route-config'; route: 'local' }
-  | { operation: 'ensure-route-config'; route: 'cloud'; connectorRef: string; targetKey: string }
   | { operation: 'upload-image'; mimeType: string; data: string }
-  | { operation: 'transcribe-audio'; mimeType: string; data: string; language?: string; prompt?: string; timestamps?: boolean; configRef?: string }
+  | { operation: 'transcribe-audio'; mimeType: string; data: string; language?: string; prompt?: string; timestamps?: boolean; slotId?: string }
 
 async function callHost(request: HostRequest, signal?: AbortSignal): Promise<Reply> {
   signal?.throwIfAborted()

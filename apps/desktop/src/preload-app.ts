@@ -12,8 +12,6 @@ import {
   type NimiDesktopAccount,
   type NimiDesktopAiConfigOptionsQuery,
   type NimiDesktopAiConfigOptionsResult,
-  type NimiDesktopAiConfigOverwriteInput,
-  type NimiDesktopAiConfigOverwriteResult,
   type NimiDesktopAiConfigQuery,
   type NimiDesktopAiConfigSnapshot,
   type NimiDesktopBridge,
@@ -109,8 +107,6 @@ function createNimiBridge(): NimiDesktopBridge {
         ipcRenderer.invoke(DESKTOP_IPC.nimiAiConfigGet, query) as Promise<NimiDesktopAiConfigSnapshot>,
       listOptions: (query: NimiDesktopAiConfigOptionsQuery) =>
         ipcRenderer.invoke(DESKTOP_IPC.nimiAiConfigListOptions, query) as Promise<NimiDesktopAiConfigOptionsResult>,
-      overwrite: (input: NimiDesktopAiConfigOverwriteInput) =>
-        ipcRenderer.invoke(DESKTOP_IPC.nimiAiConfigOverwrite, input) as Promise<NimiDesktopAiConfigOverwriteResult>,
     },
     integrations: {
       listCatalog: () => ipcRenderer.invoke(DESKTOP_IPC.nimiIntegrationsList) as Promise<readonly NimiDesktopIntegrationTargetView[]>,
