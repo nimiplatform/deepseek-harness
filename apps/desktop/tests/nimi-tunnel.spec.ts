@@ -63,8 +63,8 @@ describe('Nimi DSH pc-app-tunnel server and allowlist', () => {
     }
     expect(manifest.schema_version).toBe(2)
     expect(manifest.app_access).toContain('remote.tunnel')
+    expect(manifest.app_access).toContain('integration.consume')
     expect(manifest.app_access).not.toContain('integration.provide')
-    expect(manifest.app_access).not.toContain('integration.consume')
     expect(manifest.remote_access?.mode).toBe('pc-app-tunnel')
     expect(manifest.remote_access?.routes).toEqual(NIMI_DSH_MANIFEST_TUNNEL_ROUTES)
   })

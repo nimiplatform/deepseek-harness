@@ -40,16 +40,16 @@ const textEnvelope = { maxMessages: 128, maxBytes: 1024 * 1024 } as const
 
 export type ParsedNimiModelId =
   | { readonly kind: 'default' }
-  | { readonly kind: 'named'; readonly configRef: string; readonly legacyHash?: string }
+  | { readonly kind: 'main'; readonly configRef: typeof MAIN_SLOT_ID }
 
 /**
- * Parse stable Nimi model IDs (`configured`, `config.<slotId>`) and legacy hashed IDs
- * (`config.<slotId>.<sha256>`) so persisted sessions and subagent allowlists never crash.
+ * Parse active Nimi model IDs (`configured`, `config.main`).
+ * Retired named or hashed legacy model IDs are rejected so callers must explicitly select the active slot.
  */
 export function parseNimiModelId(model: string, defaultModelId: string): ParsedNimiModelId | undefined {
   if (model === defaultModelId) return { kind: 'default' }
-  const [, configRef, legacyHash] = /^config\.([a-z][a-z0-9_-]{0,31})(?:\.([a-f0-9]{64}))?$/.exec(model) ?? []
-  return configRef === undefined ? undefined : { kind: 'named', configRef, ...(legacyHash === undefined ? {} : { legacyHash }) }
+  if (model === MAIN_MODEL_ID) return { kind: 'main', configRef: MAIN_SLOT_ID }
+  return undefined
 }
 
 interface ObservedRevision {
@@ -91,7 +91,6 @@ function revisionsMatch(observed: ObservedRevision, current: NonNullable<NimiMod
 /** The caller supplies the Host channel. The adapter has no endpoint or credentials and never writes AI configs. */
 export class NimiModelAdapter extends LlmAdapter {
   private readonly observed = new Map<string, ObservedRevision>()
-  private readonly adoptedLegacyModels = new Set<string>()
 
   constructor(
     private readonly model: LlmModelInfo,
@@ -113,18 +112,11 @@ export class NimiModelAdapter extends LlmAdapter {
   adoptLatestRevision(configRef?: string): void {
     if (configRef === undefined) {
       this.observed.clear()
-      this.adoptedLegacyModels.clear()
-      this.adoptedLegacyModels.add('*')
       return
     }
     this.observed.delete(configRef)
     this.observed.delete(MAIN_SLOT_ID)
     this.observed.delete(this.model.id)
-    for (const legacyModel of [...this.adoptedLegacyModels]) {
-      if (legacyModel.startsWith(`config.${configRef}.`)) this.adoptedLegacyModels.delete(legacyModel)
-    }
-    // Mark configRef so legacy models referencing this configRef adopt the new revision on next call.
-    this.adoptedLegacyModels.add(`config.${configRef}.*`)
   }
 
   /** Read the currently observed revision for a configRef, if captured. */
@@ -194,7 +186,7 @@ export class NimiModelAdapter extends LlmAdapter {
 
   private async selection(provider: string, model: string, signal?: AbortSignal, enforceRevision = false) {
     const parsed = parseNimiModelId(model, this.model.id)
-    if (provider !== this.model.provider || !parsed || (parsed.kind === 'named' && !this.readInfo)) {
+    if (provider !== this.model.provider || !parsed || (parsed.kind === 'main' && !this.readInfo)) {
       throw LlmError.fromFailure({
         code: 'AI_CONFIG_INVALID',
         message: SHELL_OWNED_SELECTION_MESSAGE,
@@ -211,27 +203,6 @@ export class NimiModelAdapter extends LlmAdapter {
 
     const configKey = info.selection?.slotId ?? MAIN_SLOT_ID
     const currentConfig = info.selection
-
-    // Backward-compat legacy hashed model IDs (`config.<slotId>.<sha256>`): detect hash drift unless explicitly adopted.
-    if (parsed.kind === 'named' && parsed.legacyHash !== undefined) {
-      const legacyAdopted = this.adoptedLegacyModels.has('*')
-        || this.adoptedLegacyModels.has(model)
-        || this.adoptedLegacyModels.has(`config.${parsed.configRef}.*`)
-        || this.adoptedLegacyModels.has(`config.${MAIN_SLOT_ID}.*`)
-      const currentIdentity = info.revisionIdentity ?? (info.id?.startsWith(`config.${parsed.configRef}.`) ? info.id.slice(`config.${parsed.configRef}.`.length) : undefined)
-      if (!legacyAdopted && currentIdentity !== undefined && currentIdentity !== parsed.legacyHash) {
-        throw LlmError.fromFailure({
-          code: 'AI_CONFIG_REVISION_CONFLICT',
-          message: `This Nimi configuration changed${info.targetLabel ? ` (now "${info.targetLabel}")` : ''}. Adopt the updated configuration to continue.`,
-          diagnostics: {
-            reasonCode: 'AI_CONFIG_REVISION_CONFLICT',
-            slotId: configKey,
-            ...(currentConfig?.expectedRevision ? { latestRevision: currentConfig.expectedRevision } : {}),
-            ...(info.targetLabel ? { targetLabel: info.targetLabel } : {}),
-          },
-        })
-      }
-    }
 
     if (currentConfig) {
       const prior = this.observed.get(configKey)

@@ -52,15 +52,20 @@ describe('NimiModelAdapter', () => {
     revisionIdentity = 'b'.repeat(64)
     targetLabel = 'cloud-work-v2'
     await expect(collect(adapter.stream(options))).rejects.toThrow('cloud-work-v2')
-    // Legacy hashed ID also detects drift before adoption
-    await expect(collect(adapter.stream({ ...options, model: legacyId }))).rejects.toThrow('configuration changed')
+    // Legacy hashed and retired named model IDs fail closed with AI_CONFIG_INVALID instead of falling back to main
+    await expect(adapter.commitModelSelection('nimi', legacyId)).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
+    await expect(adapter.commitModelSelection('nimi', 'config.work')).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
+    await expect(collect(adapter.stream({ ...options, model: legacyId }))).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
+    await expect(collect(adapter.stream({ ...options, model: 'config.work' }))).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
     expect(requests).toHaveLength(1)
 
     // Explicit adoption resets observed revision so the stable model ID resumes without breaking allowlists
     adapter.adoptLatestRevision('main')
     await collect(adapter.stream(options))
-    await collect(adapter.stream({ ...options, model: legacyId }))
-    expect(requests).toHaveLength(3)
+    // Retired/legacy IDs remain rejected even after adopting the latest revision
+    await expect(collect(adapter.stream({ ...options, model: legacyId }))).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
+    await expect(collect(adapter.stream({ ...options, model: 'config.work' }))).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
+    expect(requests).toHaveLength(2)
     expect(requests[1]?.selection).toEqual(selection)
   })
 

@@ -17,6 +17,7 @@ surface_tone: auto
 app_access:
   - runtime.consume
   - app.activity
+  - integration.consume
   - remote.tunnel
 ai_slots:
   - slot_id: main
