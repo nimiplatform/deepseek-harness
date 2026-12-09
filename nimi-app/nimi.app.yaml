@@ -97,6 +97,10 @@ local_development:
     host_source_directory: host
   web:
     command: pnpm run dev:web-renderer
+    local:
+      origin: https://127.0.0.1:4510
+      redirect_uri: https://127.0.0.1:4510/
+      client_id: ai.nimi.dsh.web.dev
 safety_profile:
   intended_audience: general
   content_descriptors: []
