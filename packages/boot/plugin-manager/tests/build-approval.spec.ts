@@ -91,11 +91,11 @@ it('records the ignored build scripts a non-interactive run reported', async () 
 
 function gitPrepareRefusal(key: string, eol = '\n') {
   return [
-    '[ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED] Failed to prepare git-hosted package fetched from "https://example.com/sidechat.git": The git-hosted package "@scope/sidechat@0.2.0" needs to execute build scripts but is not in the "allowBuilds" allowlist.',
+    '[ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED] Failed to prepare git-hosted package fetched from "https://example.com/sidechat.git": The git-hosted package "@scope/sidechat@0.2.0" needs to execute build scripts but is not in the "onlyBuiltDependencies" allowlist.',
     '',
-    'Add the package to "allowBuilds" in your project\'s pnpm-workspace.yaml to allow it to run scripts. For example:',
-    'allowBuilds:',
-    `  ${key}: true`,
+    'Add the package to "onlyBuiltDependencies" in your project\'s pnpm-workspace.yaml to allow it to run scripts. For example:',
+    'onlyBuiltDependencies:',
+    `  - "${key}"`,
     '',
   ].join(eol)
 }

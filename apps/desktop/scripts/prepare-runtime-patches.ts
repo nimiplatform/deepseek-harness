@@ -35,7 +35,7 @@ function patchHash(bytes: Buffer): string {
 
 /**
  * Stage selected patches and explicit overrides before Desktop resolves its temporary lockfile.
- * Every root patch must be classified; shared bytes must match the root lockfile's pnpm 11 hash.
+ * Every root patch must be classified; shared bytes must match the root lockfile's patch hash.
  * @param projectRoot Disposable project containing pnpm-workspace.yaml, outside the repository root itself.
  * @param repositoryRoot Source repository; its files remain read-only.
  * @param policy Desktop patch decisions, including optional runtime-only files relative to the repository.
@@ -52,7 +52,7 @@ export function prepareRuntimePatches(
     patchedDependencies: Record<string, string>
   }
   const sourceLock = yaml.load(readFileSync(join(repositoryRoot, 'pnpm-lock.yaml'), 'utf8')) as {
-    patchedDependencies: Record<string, string>
+    patchedDependencies: Record<string, { hash: string }>
   }
   for (const spec of Object.keys(source.patchedDependencies)) {
     if (!Object.hasOwn(policy, spec)) throw new Error(`desktop patches: classify the workspace patch ${spec}`)
@@ -71,7 +71,7 @@ export function prepareRuntimePatches(
     }
     const bytes = readFileSync(join(repositoryRoot, sourcePath))
     const hash = patchHash(bytes)
-    if (rule.scope === 'shared' && sourceLock.patchedDependencies[spec] !== hash) {
+    if (rule.scope === 'shared' && sourceLock.patchedDependencies[spec]?.hash !== hash) {
       throw new Error(`desktop patches: shared patch hash differs from the root lockfile: ${spec}`)
     }
     selected.push({ spec, ...identity, path: `patches/desktop-${selected.length}.patch`, hash, bytes })
@@ -98,7 +98,7 @@ export function prepareRuntimePatches(
  */
 export function verifyRuntimePatches(projectRoot: string, plan: PreparedRuntimePatches): void {
   const lock = yaml.load(readFileSync(join(projectRoot, 'pnpm-lock.yaml'), 'utf8')) as {
-    patchedDependencies?: Record<string, string>
+    patchedDependencies?: Record<string, { hash: string }>
     packages?: Record<string, { version?: string }>
   }
   for (const patch of plan.patches) {
@@ -108,7 +108,7 @@ export function verifyRuntimePatches(projectRoot: string, plan: PreparedRuntimeP
     if (patchHash(readFileSync(join(projectRoot, patch.path))) !== patch.hash) {
       throw new Error(`desktop patches: staged patch bytes changed: ${patch.spec}`)
     }
-    if (lock.patchedDependencies?.[patch.spec] !== patch.hash) {
+    if (lock.patchedDependencies?.[patch.spec]?.hash !== patch.hash) {
       throw new Error(`desktop patches: lockfile patch hash mismatch: ${patch.spec}`)
     }
   }

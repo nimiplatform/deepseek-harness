@@ -149,9 +149,9 @@ it('keeps carrier pnpm versions aligned with the shared payload build', () => {
 })
 
 it.each([
-  ['darwin', 'arm64', ['reflink', 'reflink-darwin-arm64'], ['.bin', '@reflink', 'any-cpu', 'not-windows', 'semver']],
-  ['darwin', 'x64', ['reflink', 'reflink-darwin-x64'], ['.bin', '@reflink', 'any-cpu', 'not-windows', 'semver']],
-  ['win32', 'x64', ['reflink', 'reflink-win32-x64-msvc'], ['.bin', '@reflink', 'any-cpu', 'not-darwin', 'semver']],
+  ['darwin', 'arm64', ['reflink', 'reflink-darwin-arm64'], ['.bin', '.pnpm', '@reflink', 'any-cpu', 'not-windows', 'semver']],
+  ['darwin', 'x64', ['reflink', 'reflink-darwin-x64'], ['.bin', '.pnpm', '@reflink', 'any-cpu', 'not-windows', 'semver']],
+  ['win32', 'x64', ['reflink', 'reflink-win32-x64-msvc'], ['.bin', '.pnpm', '@reflink', 'any-cpu', 'not-darwin', 'semver']],
 ] as const)('keeps only pnpm-bundled packages that %s/%s admits', async (platform, arch, reflink, top) => {
   const root = await mkdtemp(join(tmpdir(), 'primary-pnpm-natives-'))
   try {
@@ -170,6 +170,8 @@ it.each([
       await writeFile(join(modules, name, 'package.json'), JSON.stringify({ name, ...fields }))
     }
     await mkdir(join(modules, '.bin'))
+    await mkdir(join(modules, '.pnpm'))
+    await writeFile(join(modules, '.pnpm', 'lock.yaml'), 'lockfileVersion: 9.0\n')
     await writeFile(join(modules, '.modules.yaml'), '')
     prunePnpmForeignNativePackages(root, platform, arch)
     expect((await readdir(modules)).filter(name => name !== '.modules.yaml').sort()).toEqual(top)

@@ -160,7 +160,6 @@ metadata:
             description: Keep named configurations and use the default for new desktop sessions.
       zh:
         tagline: 在桌面工作区与 AI 协作编写代码、处理文件
-        introduction_file: NIMI_APP.zh.md
         highlights:
           - id: workspace-diff
             showcase_id: workspace-diff

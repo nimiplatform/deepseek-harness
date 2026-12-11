@@ -510,10 +510,7 @@ describe('package cache freshness', () => {
 
     const first = await install('first', 'export default "first build"\n')
     expect(first.payload).toContain('first build')
-    // pnpm 11's default minimumReleaseAge is 24 hours, and its non-strict mode records the exemption it granted
-    // instead of faking an older publication time for a locally packed artifact.
-    expect(first.settings).toContain('minimumReleaseAgeExclude')
-    expect(first.settings).toContain('@dsh-local/fixture@1.0.0')
+    expect(first.settings).not.toContain('minimumReleaseAgeExclude')
 
     const second = await install('second', 'export default "second build"\n')
     expect(second.payload).toContain('second build')
@@ -541,17 +538,16 @@ describe('same-version iteration', () => {
     expect(installedPayload(consumer)).toContain('"A"')
     await first.close()
 
-    // A new run answers at a new URL, so the recorded tarball no longer verifies against it.
     const second = await serve('run-b', '"B"')
     onTestFinished(() => second.close())
-    const refused = await add(second.url)
-    expect(refused.exitCode).not.toBe(0)
-    expect(`${refused.stdout}${refused.stderr}`).toContain('ERR_PNPM_TARBALL_URL_MISMATCH')
+    // pnpm 10 can reuse the previous lock entry when the version is unchanged.
+    const reused = await add(second.url)
+    expect(reused.exitCode, reused.stderr).toBe(0)
     expect(installedPayload(consumer)).toContain('"A"')
 
-    // pnpm's own remedy for that error: drop the stale resolution, then resolve again from the new run.
-    const cleaned = await pnpmIn({ consumer, environment, args: ['clean', '--lockfile'] })
-    expect(cleaned.exitCode, `${cleaned.stdout}\n${cleaned.stderr}`).toBe(0)
+    const cleaned = await pnpmIn({ consumer, environment, store, args: ['remove', '@dsh-local/fixture'] })
+    expect(cleaned.exitCode, cleaned.stderr).toBe(0)
+    expect(installedPayload(consumer)).toBe('(absent)')
     const reinstalled = await add(second.url)
     expect(reinstalled.exitCode, `${reinstalled.stdout}\n${reinstalled.stderr}`).toBe(0)
     expect(installedPayload(consumer)).toContain('"B"')

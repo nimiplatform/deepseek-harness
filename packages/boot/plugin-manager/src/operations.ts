@@ -333,7 +333,12 @@ export async function runProfilePnpm(
       output = output.subarray(output.length - options.outputBytes)
     }
   }
-  const environment = { ...(options.execution === 'cli' ? process.env : scrubbedParentEnv()), ...options.env }
+  // pnpm 10 otherwise exits successfully when a dependency still needs build approval.
+  const environment = {
+    ...(options.execution === 'cli' ? process.env : scrubbedParentEnv()),
+    ...options.env,
+    npm_config_strict_dep_builds: 'true',
+  }
   const restore = async (): Promise<void> => {
     for (const file of savedFiles) {
       if (file.text === undefined) await rm(file.path, { force: true })

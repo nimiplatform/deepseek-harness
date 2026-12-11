@@ -29,7 +29,7 @@ function fixture(): { root: string; source: string; project: string } {
   writeFileSync(join(source, 'private.patch'), patch.replace('+patched', '+private'))
   writeFileSync(join(source, 'pnpm-workspace.yaml'), yaml.dump({ patchedDependencies: { 'fixture@1.0.0': 'shared.patch' } }))
   writeFileSync(join(source, 'pnpm-lock.yaml'), yaml.dump({
-    patchedDependencies: { 'fixture@1.0.0': createHash('sha256').update(patch).digest('hex') },
+    patchedDependencies: { 'fixture@1.0.0': { hash: createHash('sha256').update(patch).digest('hex'), path: 'shared.patch' } },
   }))
   writeFileSync(join(project, 'pnpm-workspace.yaml'), yaml.dump({
     packages: ['.'], nodeLinker: 'hoisted', overrides: { internal: 'file:./internal.tgz' }, allowBuilds: { fixture: false },
@@ -51,7 +51,7 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
   expect(settings.overrides['@earendil-works/pi-ai@^1.3.0']).toBe('1.3.0')
   expect(readFileSync(join(repository, 'pnpm-lock.yaml'))).toEqual(before)
   writeFileSync(join(project, 'pnpm-lock.yaml'), yaml.dump({
-    patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, entry.hash])),
+    patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, { hash: entry.hash, path: entry.path }])),
     packages: {
       ...Object.fromEntries(plan.patches.map(entry => [entry.spec, {}])),
       '@botiverse/oar@0.67.0': {},
@@ -109,7 +109,7 @@ it.each(['version', 'lock hash', 'file bytes', 'workspace-only', 'unused'] as co
   const { source, project } = fixture()
   const plan = prepareRuntimePatches(project, source, { 'fixture@1.0.0': failure === 'workspace-only' ? excluded : shared }, {})
   writeFileSync(join(project, 'pnpm-lock.yaml'), yaml.dump({
-    patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, failure === 'lock hash' ? 'wrong' : entry.hash])),
+    patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, { hash: failure === 'lock hash' ? 'wrong' : entry.hash, path: entry.path }])),
     packages: failure === 'unused' ? {} : { [failure === 'version' ? 'fixture@1.0.1' : 'fixture@1.0.0']: {} },
   }))
   if (failure === 'file bytes') writeFileSync(join(project, plan.patches[0]!.path), 'changed')

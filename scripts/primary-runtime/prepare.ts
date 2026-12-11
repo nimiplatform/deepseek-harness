@@ -152,7 +152,7 @@ export async function unpackPrimaryRuntimeWheel(archive: string, destination: st
 /**
  * Remove packages bundled directly under pnpm's dist/node_modules whose npm `os`/`cpu` fields exclude the target.
  * The pnpm tarball carries every platform's optional native packages, such as `@reflink/reflink-darwin-x64`.
- * Nested node_modules and the `libc` field are not inspected; pnpm 11 bundles neither nested native packages nor Linux variants.
+ * Package names exclude the hidden directories pnpm uses for its bin links and virtual store.
  * @param pnpm - Unpacked pnpm package directory.
  * @param platform - Target Node.js platform.
  * @param arch - Target Node.js architecture.
@@ -161,7 +161,7 @@ export async function unpackPrimaryRuntimeWheel(archive: string, destination: st
 export function prunePnpmForeignNativePackages(pnpm: string, platform: NodeJS.Platform, arch: NodeJS.Architecture): void {
   const modules = join(pnpm, 'dist', 'node_modules')
   const directories = (parent: string): string[] => readdirSync(parent, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && entry.name !== '.bin').map(entry => join(parent, entry.name))
+    .filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => join(parent, entry.name))
   for (const directory of directories(modules).flatMap(entry => basename(entry).startsWith('@') ? directories(entry) : [entry])) {
     const { os, cpu } = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { os?: unknown; cpu?: unknown }
     let admitted: boolean

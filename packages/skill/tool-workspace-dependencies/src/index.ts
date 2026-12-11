@@ -211,7 +211,7 @@ export function workspaceDependencyPaths(root: string, manifest: PrimaryRuntimeM
     node: join(dependencies, 'node', 'bin', windows ? 'node.exe' : 'node'),
     nodePackages: join(dependencies, 'node', 'node_modules'),
   }
-  const pnpm = manifest.pnpm === undefined ? {} : { pnpm: join(dependencies, 'pnpm', 'bin', 'pnpm.mjs') }
+  const pnpm = manifest.pnpm === undefined ? {} : { pnpm: join(dependencies, 'pnpm', 'bin', 'pnpm.cjs') }
   return {
     python: join(dependencies, 'python', ...(windows ? ['python.exe'] : ['bin', 'python3'])),
     ...node,

@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f
         with:
-          node-version: '24'
+          node-version: '>=24.24.0 <25.0.0'
           package-manager-cache: false
       - id: release
         shell: bash

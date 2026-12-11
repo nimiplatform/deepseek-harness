@@ -257,7 +257,7 @@ async function waitForSpeechJob(
 }
 
 async function runAudioTranscription(
-  artifacts: Pick<NimiLocalAppAIConsumptionClient['artifacts'], 'upload'>,
+  artifacts: Pick<NimiLocalAppAIConsumptionClient['artifacts'], 'uploadStream'>,
   scenarioJobs: NimiLocalAppAIConsumptionClient['scenarioJobs'],
   input: {
     readonly bytes: Uint8Array
@@ -270,9 +270,10 @@ async function runAudioTranscription(
   signal: AbortSignal,
 ) {
   signal.throwIfAborted()
-  const uploaded = await artifacts.upload({
-    bytes: input.bytes,
-    mimeType: input.mimeType as Parameters<typeof artifacts.upload>[0]['mimeType'],
+  const uploaded = await artifacts.uploadStream({
+    body: input.bytes,
+    mimeType: input.mimeType as Parameters<typeof artifacts.uploadStream>[0]['mimeType'],
+    signal,
   })
   signal.throwIfAborted()
   const submitted = await scenarioJobs.submit({
@@ -306,23 +307,23 @@ export function serveNimiText(
     iterator?: ReturnType<Stream[typeof Symbol.asyncIterator]>
     reading: boolean
   }>()
-  const transcriptionAborts = new Map<string, AbortController>()
+  const requestAborts = new Map<string, AbortController>()
   let closed = false
   const close = (id: string) => {
     const entry = active.get(id)
     active.delete(id)
     if (entry) void entry.opened.then(stream => stream.cancel()).catch(() => undefined)
-    const abort = transcriptionAborts.get(id)
+    const abort = requestAborts.get(id)
     if (abort) {
-      transcriptionAborts.delete(id)
+      requestAborts.delete(id)
       abort.abort()
     }
   }
   function dispose(): void {
     closed = true
     for (const id of [...active.keys()]) close(id)
-    for (const [id, abort] of [...transcriptionAborts.entries()]) {
-      transcriptionAborts.delete(id)
+    for (const [id, abort] of [...requestAborts.entries()]) {
+      requestAborts.delete(id)
       abort.abort()
     }
   }
@@ -360,7 +361,7 @@ export function serveNimiText(
       }
       const { prompt, voice } = message
       const controller = new AbortController()
-      transcriptionAborts.set(id, controller)
+      requestAborts.set(id, controller)
       void (async () => {
         const submitted = await scenarioJobs.submit({
           type: 'speech-synthesize',
@@ -378,7 +379,7 @@ export function serveNimiText(
         if (!artifact) throw new Error('Nimi returned no synthesized audio.')
         const bytes = artifact.bytes.length ? artifact.bytes : (await artifacts.read(artifact.artifactId)).bytes
         reply({ audio: { data: Buffer.from(bytes).toString('base64'), mimeType: artifact.mimeType } })
-      })().catch(error => reply({ error: extractNimiErrorFields(error) })).finally(() => transcriptionAborts.delete(id))
+      })().catch(error => reply({ error: extractNimiErrorFields(error) })).finally(() => requestAborts.delete(id))
       return true
     }
     if (operation === 'model-info' && models) {
@@ -398,10 +399,12 @@ export function serveNimiText(
         reply({ error: { reasonCode: 'NIMI_IMAGE_INPUT_INVALID' } })
         return true
       }
-      void artifacts.upload({ bytes: Buffer.from(data, 'base64'), mimeType }).then(
+      const controller = new AbortController()
+      requestAborts.set(id, controller)
+      void artifacts.uploadStream({ body: Buffer.from(data, 'base64'), mimeType, signal: controller.signal }).then(
         result => reply({ artifactId: result.artifactId }),
         error => reply({ error: extractNimiErrorFields(error) }),
-      )
+      ).finally(() => requestAborts.delete(id))
       return true
     }
     if (operation === 'transcribe-audio') {
@@ -430,7 +433,7 @@ export function serveNimiText(
         return true
       }
       const controller = new AbortController()
-      transcriptionAborts.set(id, controller)
+      requestAborts.set(id, controller)
       void runAudioTranscription(artifacts, scenarioJobs, {
         bytes,
         mimeType: mimeType.toLowerCase(),
@@ -440,11 +443,11 @@ export function serveNimiText(
         ...(rawSlotId ? { slotId: rawSlotId } : {}),
       }, controller.signal).then(
         (transcription) => {
-          transcriptionAborts.delete(id)
+          requestAborts.delete(id)
           reply({ transcription })
         },
         (error) => {
-          transcriptionAborts.delete(id)
+          requestAborts.delete(id)
           reply({ error: extractNimiErrorFields(error) })
         },
       )

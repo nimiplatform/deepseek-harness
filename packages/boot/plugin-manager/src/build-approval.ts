@@ -12,7 +12,7 @@ const UNDECIDED_BUILD = 'set this to true or false'
 const IGNORED_BUILDS = /\bIgnored build scripts: (.+)/
 
 /** The `allowBuilds` key pnpm suggests when it refuses to prepare a git-hosted package; a subdirectory key can contain spaces. */
-const GIT_DEP_PREPARE = /ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED[\s\S]*?^allowBuilds:\r?\n[ \t]+(.+?): true$/m
+const GIT_DEP_PREPARE = /ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED[\s\S]*?^onlyBuiltDependencies:\r?\n[ \t]+- "([^"\r\n]+)"$/m
 
 /**
  * Whether an `allowBuilds` key names a git URL that carries a credential: a password, or any user name over HTTP(S).

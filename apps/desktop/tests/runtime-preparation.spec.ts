@@ -61,7 +61,7 @@ beforeEach(() => {
     const root = join(state.root, 'runtime', 'primary-runtime')
     const pnpm = join(root, 'dependencies', 'pnpm', 'bin')
     mkdirSync(pnpm, { recursive: true })
-    writeFileSync(join(pnpm, 'pnpm.mjs'), '')
+    writeFileSync(join(pnpm, 'pnpm.cjs'), '')
     writeFileSync(join(root, 'runtime.json'), JSON.stringify({
       desktopVersion: '1.0.0', platform: state.target === 'win-x64' ? 'win32' : 'darwin',
       arch: state.target === 'mac-arm64' ? 'arm64' : 'x64',
@@ -84,7 +84,7 @@ it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('prepares %s with one pnpm
   mkdirSync(join(runtime, 'pnpm'), { recursive: true })
   await import('../scripts/prepare-runtime.ts')
   expect(existsSync(join(runtime, 'pnpm'))).toBe(false)
-  expect(existsSync(join(runtime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))).toBe(true)
+  expect(existsSync(join(runtime, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.cjs'))).toBe(true)
   expect(existsSync(join(runtime, 'bin', 'node'))).toBe(true)
   expect(existsSync(join(runtime, 'cli', 'bin', windows ? 'dsh.cmd' : 'dsh'))).toBe(true)
   expect(readFileSync(join(runtime, 'cli', 'command-manager.js'), 'utf8')).toBe('command manager fixture')

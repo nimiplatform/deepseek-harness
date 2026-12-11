@@ -22,7 +22,7 @@ it.each(['system-bin', undefined])('dispatches with bundled pnpm when PATH is %s
     manageDesktopProfile: true,
     packageManager: {
       command: process.execPath,
-      args: ['--expose-internals', join(support, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')],
+      args: ['--expose-internals', join(support, 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.cjs')],
       env: {
         ELECTRON_RUN_AS_NODE: '1',
         DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,

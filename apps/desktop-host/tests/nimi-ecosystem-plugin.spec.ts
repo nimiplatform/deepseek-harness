@@ -309,7 +309,7 @@ describe('Nimi worker ecosystem plugin', () => {
       const appendedBatches: unknown[] = []
       const coldSnapshots: unknown[] = []
       const persistedIds = new Set<string>()
-      const transcribeAudio = vi.fn(async () => ({ text: 'hello world' }))
+      const transcribeAudio = vi.fn<NimiEcosystemClient['transcribeAudio']>(async () => ({ text: 'hello world' }))
       const client: NimiEcosystemClient = {
         listIntegrations: vi.fn(async () => []),
         invokeIntegration: vi.fn(),

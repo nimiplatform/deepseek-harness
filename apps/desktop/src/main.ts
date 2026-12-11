@@ -252,8 +252,8 @@ function runtimeResources(): RuntimeResources {
   const node = managedByNimi && development ? process.env.DSH_NIMI_DEV_WORKER_EXECUTABLE ?? process.execPath : process.execPath
   const nodeBin = development ? join(productRoot, 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
   const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
-    ?? (development ? join(productRoot, 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
-      : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
+    ?? (development ? join(productRoot, 'node_modules', 'pnpm', 'bin', 'pnpm.cjs')
+      : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.cjs'))
   const dsh = (development ? process.env.DSH_DESKTOP_DSH_DIR : undefined)
     ?? (development ? join(productRoot, '.desktop-build', 'development', 'project') : join(productRoot, 'dsh'))
   const nativeRoot = development ? productRoot : join(process.resourcesPath, 'app.asar.unpacked')

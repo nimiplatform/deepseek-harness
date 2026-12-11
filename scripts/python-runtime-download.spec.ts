@@ -41,7 +41,7 @@ async function fixture() {
       const manifest = JSON.parse(await readFile(join(root, 'runtime.json'), 'utf8'));
       return {
         node: manifest.node ? join(root, 'dependencies/node/bin', process.platform === 'win32' ? 'node.exe' : 'node') : undefined,
-        pnpm: manifest.pnpm ? join(root, 'dependencies/pnpm/bin/pnpm.mjs') : undefined,
+        pnpm: manifest.pnpm ? join(root, 'dependencies/pnpm/bin/pnpm.cjs') : undefined,
       };
     }
   `)
@@ -107,7 +107,7 @@ it('supplies downloaded Node and pnpm to profile and CLI package operations with
       const result = await run(undefined, { PATH: '' }, args).done
       expect(result.code, result.stderr).toBe(0)
       expect(JSON.parse(result.stdout)).toMatchObject({
-        packageManager: { command: node, args: [join(primary, 'dependencies/pnpm/bin/pnpm.mjs')],
+        packageManager: { command: node, args: [join(primary, 'dependencies/pnpm/bin/pnpm.cjs')],
           env: { PATH: `${dirname(node)}${delimiter}` } }, hostPath: '',
       })
     }

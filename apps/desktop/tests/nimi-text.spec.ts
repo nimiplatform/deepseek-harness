@@ -13,7 +13,7 @@ function setup(streamTurn: NimiLocalAppAIConsumptionClient['text']['streamTurn']
     send: vi.fn((_message: object, callback: (error: Error | null) => void) => { callback(null); return true }),
   })
   const upload = vi.fn(async () => ({ artifactId: 'owned-image', sizeBytes: 3, mimeType: 'image/png' as const }))
-  const bridge = serveNimiText(child, { text: { streamTurn }, artifacts: { upload, read: vi.fn() } })
+  const bridge = serveNimiText(child, { text: { streamTurn }, artifacts: { upload: vi.fn(), uploadStream: upload, read: vi.fn() } })
   return { child, bridge, upload }
 }
 
@@ -142,7 +142,7 @@ describe('Nimi text IPC server', () => {
     expect('ensureRouteConfig' in catalog).toBe(false)
   })
 
-  it('transcribes audio over Host<->Worker IPC via artifacts.upload + scenarioJobs', async () => {
+  it('transcribes audio over Host<->Worker IPC via artifacts.uploadStream + scenarioJobs', async () => {
     const child = Object.assign(new ChildProcess(), {
       connected: true,
       send: vi.fn((_message: object, callback: (error: Error | null) => void) => { callback(null); return true }),
@@ -157,7 +157,7 @@ describe('Nimi text IPC server', () => {
     }))
     const bridge = serveNimiText(child, {
       text: { streamTurn: vi.fn() },
-      artifacts: { upload },
+      artifacts: { uploadStream: upload },
       scenarioJobs: { submit, get: vi.fn(), subscribe: vi.fn(), cancel: vi.fn() },
     } as never)
 
@@ -224,7 +224,7 @@ describe('Nimi text IPC server', () => {
     })
     const bridge = serveNimiText(
       child,
-      { text: { streamTurn: vi.fn() }, artifacts: { upload: vi.fn(), read: vi.fn() } },
+      { text: { streamTurn: vi.fn() }, artifacts: { upload: vi.fn(), uploadStream: vi.fn(), read: vi.fn() } },
       missingCatalog,
     )
     bridge.receive({ type: 'nimi-text', id, operation: 'ensure-route-config', route: 'local' })

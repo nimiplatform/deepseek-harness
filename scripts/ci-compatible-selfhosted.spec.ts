@@ -63,9 +63,14 @@ describe('Node compatibility self-hosted routing', () => {
     expect(job.strategy.matrix.include.filter(entry => String(entry.node) === BUILD_BACKED_NODE_COMPAT_VERSION)).toHaveLength(1)
     expect(job.strategy.matrix.include.filter(entry => entry.build === '1').map(entry => String(entry.node))).toEqual([BUILD_BACKED_NODE_COMPAT_VERSION])
     expect(job.env.DSH_NODE_COMPAT_BUILD).toBe('${{ matrix.build }}')
-    for (const manifest of ['package.json', 'apps/cli/package.json']) {
+    const cli = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', 'apps/cli/package.json'), 'utf8')) as { engines: { node: string } }
+    expect(cli.engines.node).toBe(`^${BUILD_BACKED_NODE_COMPAT_VERSION} || >=26.13.1`)
+  })
+
+  it('pins the Nimi workspace and desktop carrier to the same Node 24 build range', () => {
+    for (const manifest of ['package.json', 'nimi-app/package.json']) {
       const pkg = JSON.parse(readFileSync(resolve(import.meta.dirname, '..', manifest), 'utf8')) as { engines: { node: string } }
-      expect(pkg.engines.node).toBe(`^${BUILD_BACKED_NODE_COMPAT_VERSION} || >=26.13.1`)
+      expect(pkg.engines.node).toBe('>=24.24.0 <25.0.0')
     }
   })
 
