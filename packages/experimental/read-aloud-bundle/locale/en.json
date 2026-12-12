@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Read aloud",
-    "description": "Listen to finished assistant replies with the speech provider configured for this desktop.",
+    "description": "Read assistant replies aloud with DeepSeek cloud speech synthesis through a DeepSeek account or API key. Synthesis is billed per character.",
+    "nimiDescription": "Listen to finished assistant replies with the speech provider configured for this desktop.",
     "detail": "docs/DETAIL.md"
   }
 }

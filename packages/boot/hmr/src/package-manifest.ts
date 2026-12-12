@@ -84,12 +84,16 @@ function requireInternal(id: string): unknown {
 }
 
 function loadNodeInternals(): NativeAccess {
-  const realm = requireInternal('internal/bootstrap/realm') as { internalBinding(id: 'modules'): PackageBinding }
+  // Electron exposes Node's filtered binding accessor but keeps bootstrap/realm private.
+  const access = (process.versions.electron
+    ? process.getBuiltinModule('internal/test/binding')
+    : requireInternal('internal/bootstrap/realm')) as { internalBinding(id: 'modules'): PackageBinding } | undefined
+  if (!access) throw new Error('Profile reload requires access to the Node package cache')
   const esm = requireInternal('internal/modules/esm/loader') as {
     getOrInitializeCascadedLoader(): NativeAccess['esmLoader']
   }
   return {
-    binding: realm.internalBinding('modules'),
+    binding: access.internalBinding('modules'),
     reader: requireInternal('internal/modules/package_json_reader') as PackageReader,
     ResolveCache: (requireInternal('internal/modules/esm/module_map') as { ResolveCache: ResolveCacheClass }).ResolveCache,
     cjs: (requireInternal('internal/modules/cjs/loader') as { Module: CommonJsModule }).Module,

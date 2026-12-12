@@ -89,6 +89,21 @@ describe('plugin locale display metadata', () => {
     })
   })
 
+  it('uses desktop speech instructions only for the Nimi profile', () => {
+    dictionary('en', { meta: { description: 'Cloud or local', nimiDescription: 'Desktop speech' } })
+    dictionary('zh', { meta: { description: '语音输入' } })
+    try {
+      vi.stubEnv('DSH_NIMI_TEXT', undefined)
+      expect(readPluginMeta('localized', parentURL)?.description).toEqual({ en: 'Cloud or local', zh: '语音输入' })
+      vi.stubEnv('DSH_NIMI_TEXT', '1')
+      expect(readPluginMeta('localized', parentURL)?.description).toEqual({ en: 'Desktop speech', zh: '语音输入' })
+      dictionary('en', { meta: { nimiDescription: false } })
+      expect(readPluginMeta('localized', parentURL)?.error).toContain('meta.nimiDescription must be a non-empty string')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('treats percent markers as literal display text', () => {
     dictionary('en', { meta: { title: '%title%', description: 'Plugin %name%' } })
     expect(readPluginMeta('localized', parentURL)).toEqual({

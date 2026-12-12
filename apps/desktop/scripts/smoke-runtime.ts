@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readPrimaryRuntime, workspaceDependencyPaths } from '../../../packages/skill/tool-workspace-dependencies/src/index.ts'
 import { DesktopHostProcess } from '../src/host-process.ts'
 import { createPluginProfile } from '../src/project-manager.ts'
@@ -96,10 +96,28 @@ export function apply(ctx) {
     if (cordis === undefined) throw new Error('desktop runtime: missing shared Cordis package')
     writeFileSync(join(plugin, 'package.json'), JSON.stringify({
       name: pluginName, version: '1.0.0', type: 'module', exports: './index.js',
-      peerDependencies: { '@deepseek-ai/cordis': cordis.version }, dsh: { bundle: { patch: './bundle.yml' } },
+      peerDependencies: { '@deepseek-ai/cordis': cordis.version, '@deepseek-ai/dsh-experimental-inspector': runtime.release.version },
+      dsh: { bundle: { patch: './bundle.yml' } },
     }))
+    // A new plugin can load even when Node still uses a cached manifest for an existing package.
+    const probe = join(profile, 'manifest-probe')
+    mkdirSync(probe)
+    writeFileSync(join(probe, 'package.json'), JSON.stringify({ imports: { '#entry': './before.cjs' } }))
+    writeFileSync(join(probe, 'before.cjs'), 'module.exports = "before"')
+    writeFileSync(join(probe, 'after.cjs'), 'module.exports = "after"')
+    writeFileSync(join(probe, 'read.mjs'), `
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+export async function readEntry() {
+  return [require('#entry'), (await import('#entry')).default]
+}
+`)
     writeFileSync(join(plugin, 'index.js'), `
 import { Context } from '@deepseek-ai/cordis'
+import { startInspector } from '@deepseek-ai/dsh-experimental-inspector'
+import { readEntry } from ${JSON.stringify(pathToFileURL(join(probe, 'read.mjs')).href)}
+import { writeFile } from 'node:fs/promises'
+import assert from 'node:assert/strict'
 import { inspect } from 'node:util'
 import { readFile } from 'node:fs/promises'
 export function apply(ctx) {
@@ -109,7 +127,13 @@ export function apply(ctx) {
   ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-install',
     async handler(_request, response) {
       try {
-        response.end(JSON.stringify(await ctx.pluginManager.installBundle(${JSON.stringify(installedPlugin)})))
+        assert.deepEqual(await readEntry(), ['before', 'before'])
+        await writeFile(${JSON.stringify(join(probe, 'package.json'))}, JSON.stringify({ imports: { '#entry': './after.cjs' } }))
+        const result = await ctx.pluginManager.installBundle(${JSON.stringify(installedPlugin)})
+        assert.deepEqual(await readEntry(), ['after', 'after'])
+        const inspector = await startInspector({ port: 0, captureFetch: false })
+        await inspector.close()
+        response.end(JSON.stringify(result))
       } catch (error) {
         response.statusCode = 500
         response.end(inspect(error, { depth: 5 }))

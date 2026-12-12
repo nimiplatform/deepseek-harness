@@ -16,7 +16,7 @@ export async function checkPnpm(resourcesRuntime) {
   assert.ok(process.versions.electron, 'Run the package-manager smoke with Electron Node mode')
   assert.equal(existsSync(join(resourcesRuntime, 'pnpm')), false, 'Desktop must ship only primary-runtime pnpm')
   const primary = join(resourcesRuntime, 'primary-runtime')
-  const pnpm = join(primary, 'dependencies', 'pnpm', 'bin', 'pnpm.mjs')
+  const pnpm = join(primary, 'dependencies', 'pnpm', 'bin', 'pnpm.cjs')
   const versions = JSON.parse(readFileSync(join(resourcesRuntime, 'versions.json'), 'utf8'))
   const manifest = JSON.parse(readFileSync(join(primary, 'runtime.json'), 'utf8'))
   assert.equal(versions.pnpm, manifest.pnpm)
@@ -31,6 +31,7 @@ export async function checkPnpm(resourcesRuntime) {
       name: 'desktop-node-script-smoke', private: true,
       dependencies: { 'desktop-pnpm-smoke-dependency': 'file:./dependency' }, scripts: { check: 'node check.cjs' },
     }))
+    writeFileSync(join(scratch, 'pnpm-workspace.yaml'), 'packages: ["."]\n')
     writeFileSync(join(scratch, 'npmrc'), '')
     writeFileSync(join(scratch, 'check.cjs'), `
 const assert = require('node:assert/strict')
@@ -45,7 +46,7 @@ console.log('desktop-node-script-ok')
     const systemBin = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin'
     const run = args => execFileSync(process.execPath, ['--expose-internals', pnpm, ...args], {
       cwd: scratch, encoding: 'utf8', timeout: 45_000, windowsHide: true,
-      env: { ...environment, pnpm_config_verify_deps_before_run: 'false',
+      env: { ...environment,
         ELECTRON_RUN_AS_NODE: '1', DSH_DESKTOP_NODE_EXECUTABLE: process.execPath,
         PATH: `${join(resourcesRuntime, 'bin')}${delimiter}${systemBin}`,
         HOME: scratch, USERPROFILE: scratch, TMP: scratch, TEMP: scratch, TMPDIR: scratch,

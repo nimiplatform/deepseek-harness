@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "音声入力",
-    "description": "デスクトップアプリに設定した音声認識サービスでメッセージを入力します。",
+    "description": "DeepSeek アカウントまたは API キーでクラウド認識を使って音声入力できます。ローカルの SenseVoice モデルをダウンロードすることもできます。",
+    "nimiDescription": "デスクトップアプリに設定した音声認識サービスでメッセージを入力します。",
     "detail": "docs/DETAIL.md"
   }
 }

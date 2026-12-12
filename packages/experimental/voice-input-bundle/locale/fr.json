@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Saisie vocale",
-    "description": "Dictez des messages avec le service de reconnaissance vocale configuré pour cette application.",
+    "description": "Dictez avec la reconnaissance cloud DeepSeek via un compte ou une clé API DeepSeek, ou téléchargez le modèle local SenseVoice.",
+    "nimiDescription": "Dictez des messages avec le service de reconnaissance vocale configuré pour cette application.",
     "detail": "docs/DETAIL.md"
   }
 }

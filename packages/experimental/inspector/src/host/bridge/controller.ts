@@ -293,7 +293,8 @@ function spawnWorker(boot: InspectorWorkerBoot<MessagePort>): Worker {
   const options: WorkerOptions = {
     workerData: boot,
     transferList: [boot.hostSourcePort],
-    execArgv: [],
+    // The built Worker installs the Desktop profile resolver before it loads the Inspector.
+    execArgv: process.versions.electron ? process.execArgv.filter(arg => arg === '--expose-internals') : [],
   }
   if (!import.meta.url.endsWith('.ts')) {
     return new Worker(new URL('./worker.js', import.meta.url), options)

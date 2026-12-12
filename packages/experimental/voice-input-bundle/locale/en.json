@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Voice input",
-    "description": "Dictate messages with the speech recognition provider configured for this desktop.",
+    "description": "Dictate with DeepSeek cloud recognition through a DeepSeek account or API key, or download the local SenseVoice model.",
+    "nimiDescription": "Dictate messages with the speech recognition provider configured for this desktop.",
     "detail": "docs/DETAIL.md"
   }
 }

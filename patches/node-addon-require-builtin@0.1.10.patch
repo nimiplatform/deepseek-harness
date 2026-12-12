@@ -1,0 +1,13 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -10,6 +10,9 @@ const node_path_1 = __importDefault(require("node:path"));
+ const { createEntryApi } = require('node-addon-native-custom-loader');
+ const api = createEntryApi(node_path_1.default.resolve(__dirname, '..'));
+ function requireBuiltin(moduleId) {
++    if (process.versions.electron && require('node:module').isBuiltin(moduleId)) {
++        return require(moduleId);
++    }
+     return api.requireBuiltin(moduleId);
+ }
+ function isAllowedInternalId(moduleId) {

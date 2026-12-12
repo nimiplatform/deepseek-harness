@@ -6,6 +6,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager'
@@ -17,9 +18,9 @@ const NAME = 'e2e-hmr-addon'
 /** Real pnpm with its store, cache, and metadata under a test directory and no registry access. */
 function isolatedPnpm(scratch: string) {
   return {
-    command: 'pnpm', args: [],
-    // pnpm 11 reads settings from pnpm_config_* variables.
-    env: { pnpm_config_store_dir: join(scratch, 'pnpm-store'), pnpm_config_cache_dir: join(scratch, 'pnpm-cache'), pnpm_config_offline: 'true' },
+    command: process.execPath,
+    args: [fileURLToPath(new URL('../../../node_modules/pnpm/bin/pnpm.cjs', import.meta.url))],
+    env: { npm_config_store_dir: join(scratch, 'pnpm-store'), npm_config_cache_dir: join(scratch, 'pnpm-cache'), npm_config_offline: 'true' },
   }
 }
 

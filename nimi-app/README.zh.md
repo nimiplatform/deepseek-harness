@@ -11,7 +11,7 @@ kind: package-reference
 
 ## 开发
 
-使用项目指定的 Node 和 pnpm 版本，在仓库根目录和 `nimi-app` 各执行一次 `pnpm install --frozen-lockfile`。工作进程使用的 Electron 版本必须与原生插件加载器支持的运行环境一致。
+使用项目指定的 Node 和 pnpm 版本，在仓库根目录和 `nimi-app` 各执行一次 `pnpm install --frozen-lockfile`。桌面端使用 Electron 的 `--expose-internals` 参数启动工作进程。开发环境与成品共用同一补丁，直接使用该运行环境公开的模块加载器。
 
 在 Nimi Home 中打开开发者模式。在本目录运行 `pnpm dev` 启动受监督的桌面应用，或运行 `pnpm dev:web` 启动网页端。要继续使用已有的桌面开发注册，先执行 `pnpm exec nimi-app dev --list-registrations`，再执行 `pnpm exec nimi-app dev --shell electron --resume <selector>`。
 

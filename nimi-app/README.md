@@ -11,7 +11,7 @@ The repository root owns the Electron desktop, plugin workspace and RunAsNode wo
 
 ## Development
 
-Run `pnpm install --frozen-lockfile` at the repository root and again in `nimi-app`. Use the pinned Node and pnpm versions. The worker needs the exact Electron runtime supported by the native plugin loader.
+Run `pnpm install --frozen-lockfile` at the repository root and again in `nimi-app`. Use the pinned Node and pnpm versions. Desktop runs the worker with Electron’s `--expose-internals` flag. The workspace and packaged worker use the same loader patch to read the module loaders exposed by that runtime.
 
 Enable Developer Mode in Nimi Home. In this directory run `pnpm dev` for the supervised desktop or `pnpm dev:web` for the browser. To select an existing desktop registration, use `pnpm exec nimi-app dev --list-registrations` and `pnpm exec nimi-app dev --shell electron --resume <selector>`.
 

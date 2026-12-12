@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Entrada de voz",
-    "description": "Dicta mensajes con el reconocimiento de voz configurado para esta aplicación.",
+    "description": "Dicta con el reconocimiento en la nube de DeepSeek mediante una cuenta o una clave de API de DeepSeek, o descarga el modelo local SenseVoice.",
+    "nimiDescription": "Dicta mensajes con el reconocimiento de voz configurado para esta aplicación.",
     "detail": "docs/DETAIL.md"
   }
 }

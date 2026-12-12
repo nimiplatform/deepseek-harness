@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Spracheingabe",
-    "description": "Nachrichten mit der für diese Desktop-App eingerichteten Spracherkennung diktieren.",
+    "description": "Diktieren Sie mit der DeepSeek-Cloud-Erkennung über ein DeepSeek-Konto oder einen API-Schlüssel oder laden Sie das lokale SenseVoice-Modell herunter.",
+    "nimiDescription": "Nachrichten mit der für diese Desktop-App eingerichteten Spracherkennung diktieren.",
     "detail": "docs/DETAIL.md"
   }
 }

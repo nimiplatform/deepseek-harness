@@ -138,7 +138,9 @@ function dictionariesOf(englishPath: string, specifier: string, parentURL: strin
     const meta = parsed.meta === undefined ? undefined : objectOf(parsed.meta, `${file}: meta`)
     dictionaries.set(id, {
       title: textOf(meta?.title, `${file}: meta.title`),
-      description: textOf(meta?.description, `${file}: meta.description`),
+      description: process.env.DSH_NIMI_TEXT === '1' && meta?.nimiDescription !== undefined
+        ? textOf(meta.nimiDescription, `${file}: meta.nimiDescription`)
+        : textOf(meta?.description, `${file}: meta.description`),
     })
   }
   return dictionaries

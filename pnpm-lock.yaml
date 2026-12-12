@@ -46,6 +46,9 @@ patchedDependencies:
   micromark-extension-gfm-autolink-literal@2.1.0:
     hash: 906ae7c0cd1f69e7ee308a41bc0542e0085276ac7517e56e96f0ccaf5a89327d
     path: patches/micromark-extension-gfm-autolink-literal@2.1.0.patch
+  node-addon-require-builtin@0.1.10:
+    hash: 683d2ecbb34b717f7587d4231137f14361780eaac1a74f6b7536623f0c7fc69d
+    path: patches/node-addon-require-builtin@0.1.10.patch
   node-pty@1.2.0-beta.15:
     hash: 9d30053266d0f39d3debe894c675867f6782da6bcadbc94a693b3cfb9eff8ed0
     path: patches/node-pty@1.2.0-beta.15.patch
@@ -656,7 +659,7 @@ importers:
         version: 4.3.2
       node-addon-require-builtin:
         specifier: ^0.1.10
-        version: 0.1.10
+        version: 0.1.10(patch_hash=683d2ecbb34b717f7587d4231137f14361780eaac1a74f6b7536623f0c7fc69d)
     devDependencies:
       '@agentclientprotocol/sdk':
         specifier: 1.4.0
@@ -2319,7 +2322,7 @@ importers:
         version: 8.20.0
       node-addon-require-builtin:
         specifier: ^0.1.10
-        version: 0.1.10
+        version: 0.1.10(patch_hash=683d2ecbb34b717f7587d4231137f14361780eaac1a74f6b7536623f0c7fc69d)
       resolve.exports:
         specifier: ^2.0.3
         version: 2.0.3
@@ -2411,7 +2414,7 @@ importers:
         version: 5.0.0
       node-addon-require-builtin:
         specifier: ^0.1.10
-        version: 0.1.10
+        version: 0.1.10(patch_hash=683d2ecbb34b717f7587d4231137f14361780eaac1a74f6b7536623f0c7fc69d)
       picomatch:
         specifier: ^4.0.7
         version: 4.0.7
@@ -22605,7 +22608,7 @@ importers:
         version: link:../schemastery
       node-addon-require-builtin:
         specifier: ^0.1.10
-        version: 0.1.10
+        version: 0.1.10(patch_hash=683d2ecbb34b717f7587d4231137f14361780eaac1a74f6b7536623f0c7fc69d)
 
   vendor/logger-console:
     dependencies:
@@ -38051,7 +38054,7 @@ snapshots:
       node-addon-native-custom-loader: 0.1.10
     optional: true
 
-  node-addon-require-builtin@0.1.10:
+  node-addon-require-builtin@0.1.10(patch_hash=683d2ecbb34b717f7587d4231137f14361780eaac1a74f6b7536623f0c7fc69d):
     dependencies:
       node-addon-native-custom-loader: 0.1.10
     optionalDependencies:

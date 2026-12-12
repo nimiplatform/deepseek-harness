@@ -39,7 +39,9 @@ export function localMacOSPackageEnvironment(environment = process.env) {
  * @returns {NodeJS.ProcessEnv} Unsigned build environment with the Nimi application identifier and no update policy.
  */
 export function localWindowsPackageEnvironment(environment = process.env) {
+  const pack = environment.DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY
   return {
+    ...(pack === undefined ? {} : { DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY: pack }),
     ...Object.fromEntries(Object.entries(environment).filter(([name]) => !AMBIENT_RELEASE_SETTING.test(name))),
     DSH_DESKTOP_APP_ID: environment.DSH_NIMI_LOCAL_BUILD === '1' ? 'ai.nimi.apps.ai.nimi.dsh' : 'com.deepseek.harness',
     DSH_DESKTOP_UNSIGNED: '1',

@@ -128,6 +128,7 @@ describe('Desktop local packaging configuration', () => {
       DSH_DESKTOP_APP_ID: 'com.example.release',
       DSH_DESKTOP_UNSIGNED: '0',
       DSH_DESKTOP_WINDOWS_TOKEN_PIN: 'secret-pin',
+      DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY: '2',
     }
     const local = localWindowsPackageEnvironment(parent)
     expect(local).toEqual({
@@ -135,6 +136,7 @@ describe('Desktop local packaging configuration', () => {
       DSH_NIMI_LOCAL_BUILD: '1',
       DSH_DESKTOP_APP_ID: 'ai.nimi.apps.ai.nimi.dsh',
       DSH_DESKTOP_UNSIGNED: '1',
+      DSH_DESKTOP_WINDOWS_PACK_CONCURRENCY: '2',
     })
     expect(() => { validateDesktopPackageEnvironment(local, WINDOWS, { unsigned: true }) }).not.toThrow()
   })

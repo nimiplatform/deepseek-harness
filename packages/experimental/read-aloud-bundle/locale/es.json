@@ -1,7 +1,8 @@
 {
   "meta": {
     "title": "Lectura en voz alta",
-    "description": "Escucha las respuestas completadas con la síntesis de voz configurada para esta aplicación.",
+    "description": "Lee en voz alta las respuestas del asistente con la síntesis de voz en la nube de DeepSeek mediante una cuenta de DeepSeek o una API Key. La síntesis se factura por carácter.",
+    "nimiDescription": "Escucha las respuestas completadas con la síntesis de voz configurada para esta aplicación.",
     "detail": "docs/DETAIL.md"
   }
 }
