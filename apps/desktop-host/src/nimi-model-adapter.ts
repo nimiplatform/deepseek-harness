@@ -26,8 +26,8 @@ import type { NimiJsonObject } from '@nimiplatform/sdk/contracts'
 
 const MAIN_SLOT_ID = 'main'
 const MAIN_MODEL_ID = `config.${MAIN_SLOT_ID}`
-const UNCONFIGURED_MAIN_MESSAGE = 'No text model is configured for the "main" slot. Open Nimi Models & Access settings (use the Coding & Chat Model pill) or Nimi Home to configure it.'
-const SHELL_OWNED_SELECTION_MESSAGE = 'Text models are managed by Nimi. Open Nimi Models & Access settings (or Nimi Home) to select the model for the "main" slot.'
+const UNCONFIGURED_MAIN_MESSAGE = 'No chat model is configured. Open Nimi settings and use the button at the edge of the window to choose a model.'
+const SHELL_OWNED_SELECTION_MESSAGE = 'Choose a chat model with the Nimi button in the model settings window.'
 
 type Message = NimiLocalAppTextTurnInput['messages'][number]
 type Item = NonNullable<Message['turnItems']>[number]
@@ -58,7 +58,6 @@ interface ObservedRevision {
   readonly expectedLocalLoadoutRef?: string
   readonly expectedLocalLoadoutRevision?: string
   readonly revisionIdentity?: string
-  readonly targetLabel?: string
 }
 
 /** A DSH effort represents one admitted Nimi input. An omitted choice follows the configured route. */
@@ -90,7 +89,7 @@ function revisionsMatch(observed: ObservedRevision, current: NonNullable<NimiMod
 
 /** The caller supplies the Host channel. The adapter has no endpoint or credentials and never writes AI configs. */
 export class NimiModelAdapter extends LlmAdapter {
-  private readonly observed = new Map<string, ObservedRevision>()
+  private observed: ObservedRevision | undefined
 
   constructor(
     private readonly model: LlmModelInfo,
@@ -105,23 +104,12 @@ export class NimiModelAdapter extends LlmAdapter {
     return [this.model.provider]
   }
 
-  /**
-   * Explicitly adopt the latest revision for one configRef (or all observed configs when omitted).
-   * Allows recovering from `AI_CONFIG_REVISION_CONFLICT` without changing stable model IDs or allowlists.
-   */
-  adoptLatestRevision(configRef?: string): void {
-    if (configRef === undefined) {
-      this.observed.clear()
-      return
+  /** Pin the current chat selection before acknowledging adoption. A failed lookup leaves the prior revision in force. */
+  async adoptLatestRevision(slotId: string = MAIN_SLOT_ID, signal?: AbortSignal): Promise<void> {
+    if (slotId !== MAIN_SLOT_ID) {
+      throw LlmError.fromFailure({ code: 'AI_CONFIG_INVALID', message: SHELL_OWNED_SELECTION_MESSAGE })
     }
-    this.observed.delete(configRef)
-    this.observed.delete(MAIN_SLOT_ID)
-    this.observed.delete(this.model.id)
-  }
-
-  /** Read the currently observed revision for a configRef, if captured. */
-  getObservedRevision(configRef: string): ObservedRevision | undefined {
-    return this.observed.get(configRef)
+    await this.selection(this.model.provider, MAIN_MODEL_ID, signal, 'adopt')
   }
 
   override providerInfo(provider: string) {
@@ -184,7 +172,9 @@ export class NimiModelAdapter extends LlmAdapter {
     return { provider, model: MAIN_MODEL_ID }
   }
 
-  private async selection(provider: string, model: string, signal?: AbortSignal, enforceRevision = false) {
+  private async selection(
+    provider: string, model: string, signal: AbortSignal | undefined, purpose: 'inspect' | 'send' | 'adopt',
+  ) {
     const parsed = parseNimiModelId(model, this.model.id)
     if (provider !== this.model.provider || !parsed || (parsed.kind === 'main' && !this.readInfo)) {
       throw LlmError.fromFailure({
@@ -193,7 +183,8 @@ export class NimiModelAdapter extends LlmAdapter {
       })
     }
     const info = await this.readInfo?.(signal, MAIN_SLOT_ID)
-    if (info?.ready === false) {
+    signal?.throwIfAborted()
+    if (info?.ready === false || (purpose === 'adopt' && !info?.selection)) {
       throw LlmError.fromFailure({
         code: 'AI_CONFIG_INVALID',
         message: UNCONFIGURED_MAIN_MESSAGE,
@@ -201,42 +192,40 @@ export class NimiModelAdapter extends LlmAdapter {
     }
     if (!info) return info
 
-    const configKey = info.selection?.slotId ?? MAIN_SLOT_ID
     const currentConfig = info.selection
 
     if (currentConfig) {
-      const prior = this.observed.get(configKey)
-      if (enforceRevision && prior !== undefined && !revisionsMatch(prior, currentConfig, info.revisionIdentity)) {
+      const prior = this.observed
+      if (purpose === 'send' && prior !== undefined && !revisionsMatch(prior, currentConfig, info.revisionIdentity)) {
         throw LlmError.fromFailure({
           code: 'AI_CONFIG_REVISION_CONFLICT',
           message: `This Nimi configuration changed${info.targetLabel ? ` (now "${info.targetLabel}")` : ''}. Adopt the updated configuration to continue.`,
           diagnostics: {
             reasonCode: 'AI_CONFIG_REVISION_CONFLICT',
-            slotId: currentConfig.slotId ?? configKey,
+            slotId: currentConfig.slotId ?? MAIN_SLOT_ID,
             previousRevision: prior.expectedRevision,
             ...(currentConfig.expectedRevision ? { latestRevision: currentConfig.expectedRevision } : {}),
             ...(info.targetLabel ? { targetLabel: info.targetLabel } : {}),
           },
         })
       }
-      if (prior === undefined) {
-        this.observed.set(configKey, {
-          configRef: currentConfig.slotId ?? configKey,
+      if (prior === undefined || purpose === 'adopt') {
+        this.observed = {
+          configRef: currentConfig.slotId ?? MAIN_SLOT_ID,
           expectedRevision: currentConfig.expectedRevision ?? '',
           ...(currentConfig.expectedLocalLoadoutRef ? { expectedLocalLoadoutRef: currentConfig.expectedLocalLoadoutRef } : {}),
           ...(currentConfig.expectedLocalLoadoutRevision
             ? { expectedLocalLoadoutRevision: currentConfig.expectedLocalLoadoutRevision }
             : {}),
           ...(info.revisionIdentity ? { revisionIdentity: info.revisionIdentity } : {}),
-          ...(info.targetLabel ? { targetLabel: info.targetLabel } : {}),
-        })
+        }
       }
     }
     return info
   }
 
   override async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {
-    const info = await this.selection(provider, model, signal, false)
+    const info = await this.selection(provider, model, signal, 'inspect')
     if (!info) return this.model
     const choices = reasoningChoices(info.reasoningInput)
     return {
@@ -251,7 +240,7 @@ export class NimiModelAdapter extends LlmAdapter {
   }
 
   override async *stream(options: GenerateOptions): AsyncGenerator<StreamChunk> {
-    const info = await this.selection(options.provider, options.model, options.signal, true)
+    const info = await this.selection(options.provider, options.model, options.signal, 'send')
     const effort = options.reasoningEffort
     const reasoning = effort === undefined ? undefined : reasoningChoices(info?.reasoningInput).find(choice => choice.id === effort)?.input
     if (effort !== undefined && !reasoning) throw new LlmError(`Reasoning effort "${effort}" is unavailable for this Nimi configuration.`, 'UNSUPPORTED_REASONING_EFFORT')

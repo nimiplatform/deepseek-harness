@@ -59,8 +59,14 @@ describe('NimiModelAdapter', () => {
     await expect(collect(adapter.stream({ ...options, model: 'config.work' }))).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
     expect(requests).toHaveLength(1)
 
-    // Explicit adoption resets observed revision so the stable model ID resumes without breaking allowlists
-    adapter.adoptLatestRevision('main')
+    await expect(adapter.adoptLatestRevision('unknown')).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
+    await expect(collect(adapter.stream(options))).rejects.toMatchObject({ code: 'AI_CONFIG_REVISION_CONFLICT' })
+    await adapter.adoptLatestRevision('main')
+    selection = { slotId: 'main', expectedRevision: '9' }
+    await expect(collect(adapter.stream(options))).rejects.toMatchObject({ code: 'AI_CONFIG_REVISION_CONFLICT' })
+    expect(requests).toHaveLength(1)
+
+    await adapter.adoptLatestRevision()
     await collect(adapter.stream(options))
     // Retired/legacy IDs remain rejected even after adopting the latest revision
     await expect(collect(adapter.stream({ ...options, model: legacyId }))).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
@@ -280,21 +286,22 @@ describe('NimiModelAdapter', () => {
 
     // Unconfigured `main` falls back cleanly in listModels and fails closed with clear guidance on resolve/stream
     expect(await adapter.listModels('nimi')).toEqual([model])
-    await expect(adapter.resolveModel('nimi', 'configured')).rejects.toThrow('main')
+    await expect(adapter.resolveModel('nimi', 'configured')).rejects.toThrow('No chat model is configured')
+    await expect(adapter.adoptLatestRevision('main')).rejects.toMatchObject({ code: 'AI_CONFIG_INVALID' })
     await expect(collect(adapter.stream({
       provider: 'nimi',
       model: 'configured',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
-    }))).rejects.toThrow('Nimi Models & Access')
+    }))).rejects.toThrow('edge of the window')
 
     // Rejects any non-`nimi` virtual provider instead of writing ad-hoc slots behind the shell
-    await expect(adapter.commitModelSelection('nimi-cloud.c-dash', 'qwen3.7-max')).rejects.toThrow('main')
-    await expect(adapter.commitModelSelection('nimi-local', 'local')).rejects.toThrow('main')
+    await expect(adapter.commitModelSelection('nimi-cloud.c-dash', 'qwen3.7-max')).rejects.toThrow('Nimi button')
+    await expect(adapter.commitModelSelection('nimi-local', 'local')).rejects.toThrow('Nimi button')
     await expect(collect(adapter.stream({
       provider: 'nimi-cloud.c-dash',
       model: 'qwen3.7-max',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
-    }))).rejects.toThrow('main')
+    }))).rejects.toThrow('Nimi button')
 
     // Once `main` is configured via shell/Home, list/commit/resolve/stream bind cleanly to `config.main`
     mainReady = true

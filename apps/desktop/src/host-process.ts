@@ -269,13 +269,6 @@ export class DesktopHostProcess {
     }
   }
 
-  /** Adopt the latest observed revision for one or all Nimi AIConfig records in the worker adapter. */
-  adoptNimiRevision(configRef?: string): void {
-    if (this.options.nimiModelInfo && !this.stopping && this.child?.connected) {
-      this.child.send({ type: 'nimi-adopt-revision', ...(configRef ? { configRef } : {}) }, () => { /* A disconnected Host is already retiring. */ })
-    }
-  }
-
   /** Invoke an authenticated Host->Worker Nimi RPC (remote session provider, Home chat import, activity checks). */
   callNimiWorker<T = unknown>(operation: string, payload?: unknown, signal?: AbortSignal, timeoutMs?: number): Promise<T> {
     if (!this.nimiEcosystemBridge || this.stopping || this.failureReported) {

@@ -626,6 +626,8 @@ export interface InstallNimiEcosystemOptions {
   readonly client?: NimiEcosystemClient
   readonly homeDir?: string
   readonly attachProcessRpc?: boolean
+  /** Resolves after the worker has read and pinned the requested chat revision. */
+  readonly adoptModelRevision?: (slotId: string | undefined, signal: AbortSignal) => Promise<void>
   /** Wait for remote resolution when local Desktop UI answerer returns `'unavailable'`. Defaults to `true`. */
   readonly waitForRemoteWhenLocalUnavailable?: boolean
 }
@@ -1369,6 +1371,12 @@ export function installNimiEcosystemPlugin(
     const effectiveSignal = signal ?? new AbortController().signal
 
     switch (operation) {
+      case 'nimi.adoptModelRevision': {
+        if (!options.adoptModelRevision) throw new Error('The Nimi chat adapter is unavailable.')
+        if (input.slotId !== undefined && typeof input.slotId !== 'string') throw new Error('Invalid Nimi model slot.')
+        await options.adoptModelRevision(input.slotId, effectiveSignal)
+        return undefined
+      }
       case 'remote.session.list': {
         const offset = typeof input.offset === 'number' && input.offset >= 0 ? input.offset : 0
         let rows: {

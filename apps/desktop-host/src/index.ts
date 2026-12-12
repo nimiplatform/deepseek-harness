@@ -118,7 +118,6 @@ async function main(): Promise<void> {
   const control: {
     bootInjections?: () => readonly unknown[]
     refreshNimiModels?: () => void
-    adoptNimiRevision?: (configRef?: string) => void
     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
   } = {}
@@ -137,11 +136,6 @@ async function main(): Promise<void> {
   process.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
     if (message.type === 'nimi-models-refresh') { control.refreshNimiModels?.(); return }
-    if (message.type === 'nimi-adopt-revision') {
-      const configRef = 'configRef' in message && typeof message.configRef === 'string' ? message.configRef : undefined
-      control.adoptNimiRevision?.(configRef)
-      return
-    }
     if (message.type === 'boot-injections' && 'requestId' in message && Number.isSafeInteger(message.requestId)) {
       const requestId = message.requestId
       void (async () => {
@@ -226,13 +220,13 @@ async function main(): Promise<void> {
       ctx.emit('nimi/speech-config-changed')
       ctx.emit('llm/models-updated', 'nimi')
     }
-    control.adoptNimiRevision = (configRef) => {
-      ctx.emit('nimi/speech-config-changed')
-      nimiAdapter.adoptLatestRevision(configRef)
-      ctx.emit('llm/models-updated', 'nimi')
-    }
     installNimiSpeech(ctx)
-    const ecosystem = installNimiEcosystemPlugin(ctx)
+    const ecosystem = installNimiEcosystemPlugin(ctx, {
+      adoptModelRevision: async (slotId, signal) => {
+        await nimiAdapter.adoptLatestRevision(slotId, signal)
+        ctx.emit('llm/models-updated', 'nimi')
+      },
+    })
     ctx.effect(() => () => { ecosystem.dispose() }, 'desktop-host: nimi ecosystem plugin')
   }
   const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted

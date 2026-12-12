@@ -3,6 +3,7 @@ import type { NimiDesktopBridge, NimiDesktopState } from '../types.ts'
 
 /** The access prompt and the account section observe the same desktop session. */
 export class NimiDesktopSource {
+  /** Latest host notification, shared by the workspace access gate and the account view. */
   readonly store = createSnapshotStore<NimiDesktopState>({ status: 'connecting', appId: 'ai.nimi.dsh' })
   private live = true
   private revision = 0
@@ -20,7 +21,10 @@ export class NimiDesktopSource {
     })
   }
 
-  /** Ask the host to check access without replacing a more recent notification. */
+  /**
+   * Ask the host to check access.
+   * @returns The latest state, including any notification received while the check was pending.
+   */
   async recheck(): Promise<NimiDesktopState> {
     const revision = ++this.revision
     const next = await this.bridge.recheckSession()

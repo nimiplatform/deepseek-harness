@@ -50,6 +50,31 @@ function createFakeContext(services: Record<string, unknown>) {
 }
 
 describe('Nimi worker ecosystem plugin', () => {
+  it('acknowledges the adopted chat revision only after the adapter confirms it', async () => {
+    const { ctx } = createFakeContext({})
+    const pending = Promise.withResolvers<undefined>()
+    const adopt = vi.fn(() => pending.promise)
+    const plugin = installNimiEcosystemPlugin(ctx, { attachProcessRpc: false, adoptModelRevision: adopt })
+    try {
+      const controller = new AbortController()
+      const done = vi.fn()
+      const call = plugin.handleWorkerRpc('nimi.adoptModelRevision', { slotId: 'main' }, controller.signal).then(done)
+      await Promise.resolve()
+      expect(adopt).toHaveBeenCalledWith('main', controller.signal)
+      expect(done).not.toHaveBeenCalled()
+      pending.resolve(undefined)
+      await call
+      expect(done).toHaveBeenCalledOnce()
+
+      adopt.mockRejectedValueOnce(new Error('configuration unavailable'))
+      await expect(plugin.handleWorkerRpc('nimi.adoptModelRevision', {})).rejects.toThrow('configuration unavailable')
+      await expect(plugin.handleWorkerRpc('nimi.adoptModelRevision', { slotId: 1 })).rejects.toThrow('Invalid Nimi model slot')
+      expect(adopt).toHaveBeenCalledTimes(2)
+    } finally {
+      plugin.dispose()
+    }
+  })
+
   it('uses the requested session workspace and rejects file access when it is unavailable', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'nimi-remote-workspace-'))
     try {

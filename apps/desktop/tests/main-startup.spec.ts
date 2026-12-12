@@ -191,6 +191,8 @@ const harness = await vi.hoisted(async () => {
   const app = Object.assign(new EventEmitter(), {
     isPackaged: true,
     name: 'Desktop test',
+    setName: vi.fn(),
+    setAppUserModelId: vi.fn(),
     whenReady: () => Promise.resolve(),
     getLocale: (): string => 'en-US',
     getPreferredSystemLanguages: () => ['en-US'],
@@ -334,6 +336,7 @@ vi.mock('electron', () => ({
   app: harness.app,
   BrowserWindow: harness.FakeWindow,
   WebContentsView: harness.FakeView,
+  webContents: {},
   dialog: harness.dialog,
   shell: { openExternal: harness.openExternal, showItemInFolder: harness.showItemInFolder },
   nativeTheme: harness.nativeTheme,
@@ -536,6 +539,53 @@ afterEach(async () => {
 })
 
 describe('desktop main startup', () => {
+  it('limits Nimi actions to the workspace and retires the separate settings window on session loss', async () => {
+    vi.stubEnv('DSH_TEST_HOST_PROFILE', 'managed')
+    vi.doMock('@nimiplatform/kit/shell/electron/host-profile', () => ({
+      NIMI_APP_HOST_PROFILE_ENVIRONMENT_KEY: 'DSH_TEST_HOST_PROFILE',
+      configureNimiElectronAppHostProfile: vi.fn(),
+    }))
+    let invalidate: () => void
+    const bindWindow = vi.fn()
+    vi.doMock('@nimiplatform/kit/shell/electron/main', () => ({
+      NIMI_ELECTRON_APP_ASSET_PROTOCOL_REGISTRATION: {},
+      createNimiElectronAppChromeHost: () => ({ bindWindow }),
+      registerNimiElectronAppBridge: (options: { onSessionInvalidated: () => void }) => {
+        invalidate = options.onSessionInvalidated
+        return { prepareSession: vi.fn().mockRejectedValue({ reasonCode: 'session-invalid' }), unregister: vi.fn() }
+      },
+    }))
+    onTestFinished(() => {
+      vi.doUnmock('@nimiplatform/kit/shell/electron/main')
+      vi.doUnmock('@nimiplatform/kit/shell/electron/host-profile')
+    })
+
+    await import('../src/main.ts')
+    await harness.navigated.promise
+    const sender = harness.windows[0]!.webContents
+    const open = harness.handlers.get(DESKTOP_IPC.nimiSettings)!
+    const other = { mainFrame: sender.mainFrame }
+    await expect(open({ sender: other, senderFrame: other.mainFrame })).rejects.toThrow('unowned renderer')
+    await expect(open({ sender, senderFrame: { url: sender.mainFrame.url } })).rejects.toThrow('unowned renderer')
+    expect(bindWindow).not.toHaveBeenCalled()
+
+    await invoke(DESKTOP_IPC.nimiSettings, 'app')
+    const settings = harness.windows[1]!
+    expect(bindWindow).toHaveBeenCalledExactlyOnceWith(settings)
+    expect(settings.urls).toEqual(['dsh-app://nimi/'])
+    expect(settings.options).toMatchObject({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } })
+    settings.minimized = true
+    await invoke(DESKTOP_IPC.nimiSettings, 'app')
+    expect(bindWindow).toHaveBeenCalledOnce()
+    expect(settings.restore).toHaveBeenCalledOnce()
+    expect(settings.focus).toHaveBeenCalledOnce()
+
+    invalidate!()
+    expect(settings.isDestroyed()).toBe(true)
+    expect(invoke(DESKTOP_IPC.nimiStateGet, 'app')).toMatchObject({ status: 'signed-out' })
+    expect(() => invoke(DESKTOP_IPC.nimiAdoptRevision, 'app', 'main')).toThrow('session is not ready')
+  })
+
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
     harness.app.isPackaged = packaged
     await readyForUpdate()

@@ -17,7 +17,7 @@ Enable Developer Mode in Nimi Home. In this directory run `pnpm dev` for the sup
 
 On desktop, **Settings → Models → Open Nimi settings** opens the App Shell drawer in a separate window. The Nimi button at its edge reopens the drawer. The browser uses the same button in its session window. The desktop workspace loads plugin scripts from the authenticated worker and keeps their renderer separate from the settings bridge.
 
-The composer selects a model for a conversation. Existing conversations adopt configuration changes explicitly. The host resolves reasoning effort for each step and uses the selected model’s default when no effort is specified. The adapter limits each text request to 128 messages and 1 MiB. Imported answers and paired tool results can enter the next request. Private reasoning stays with its original route.
+The composer selects a model for a conversation. When you adopt a change, the worker reads and saves the current model revision before confirming. If the lookup fails, the previous choice remains in effect. A later change requires a new confirmation before the next request. The host resolves reasoning effort for each step and uses the selected model’s default when no effort is specified. The adapter limits each text request to 128 messages and 1 MiB. Imported answers and paired tool results can enter the next request. Private reasoning stays with its original route.
 
 Signing out closes the account’s workspace and previews and stops its worker. Reopening the registration restores the signed-in account’s saved history. Workspace files remain in the selected project directory.
 
