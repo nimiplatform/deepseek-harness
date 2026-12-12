@@ -525,6 +525,8 @@ describe("a profile's own cache directory", () => {
 
   it('deletes the other releases once, so a process whose release another one deleted installs it again beside that one', async () => {
     const managed = await served()
+    // The first install prunes asynchronously. Its removal of the old entries marks completion.
+    await earlier()
     await managed.install(signal())
     await vi.waitFor(async () => { expect(await entries(owned())).toEqual(published(managed).toSorted()) })
     await rm(managed.directory, { recursive: true })
