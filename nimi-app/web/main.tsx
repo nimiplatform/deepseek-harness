@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client';
 import { getNimiShell, waitForNimiShell, type NimiShellElement } from '@nimiplatform/app-shell';
 import iconUrl from '../icon.png';
 import { RemoteCompanionApp, type RemoteLocale } from '../src/remote/RemoteCompanionApp.js';
-import type {} from '../src/nimi-app-shell.js';
 import '../src/remote/remote-styles.css';
 
 const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -73,7 +72,6 @@ function readShellAuthState(shell: NimiShellElement | null): ShellAuthState {
 function WebCompanionShell() {
   const [language, setLanguage] = useState<RemoteLocale>(detectInitialLocale);
   const [theme, setTheme] = useState<'light' | 'dark'>(detectInitialTheme);
-  const [models, setModels] = useState(false);
   const [shellState, setShellState] = useState<ShellAuthState>(() => readShellAuthState(getNimiShell()));
   const [viewKey, setViewKey] = useState(0);
   const wasAuthenticatedRef = useRef(shellState.authenticated);
@@ -103,7 +101,6 @@ function WebCompanionShell() {
       if (lostAuth || scopeChanged) {
         clearRemoteInputReceipts();
         setViewKey(prev => prev + 1);
-        setModels(false);
       }
       setShellState(next);
     };
@@ -113,7 +110,6 @@ function WebCompanionShell() {
       lastScopeKeyRef.current = null;
       clearRemoteInputReceipts();
       setViewKey(prev => prev + 1);
-      setModels(false);
       setShellState({ connected: false, authenticated: false, scopeKey: null });
     };
     document.addEventListener('nimi:ready', sync);
@@ -156,46 +152,16 @@ function WebCompanionShell() {
           >
             {theme === 'light' ? (zh ? '深色' : 'Dark') : (zh ? '浅色' : 'Light')}
           </button>
-          <nimi-status-pill variant="pill" align="end" />
         </div>
       </header>
       {shellState.authenticated && (
-        <>
-          <nav className="rc-tabs" aria-label={zh ? '工作区' : 'Workspace'}>
-            <button type="button" className="rc-btn" aria-pressed={!models} onClick={() => setModels(false)}>
-              {zh ? '桌面会话' : 'Desktop sessions'}
-            </button>
-            <button type="button" className="rc-btn" aria-pressed={models} onClick={() => setModels(true)}>
-              {zh ? '模型设置' : 'Model settings'}
-            </button>
-          </nav>
-          <div className="rc-business" hidden={models}>
-            <RemoteCompanionApp
-              key={`${viewKey}:${shellState.scopeKey ?? ''}`}
-              connected={shellState.connected}
-              language={language}
-            />
-          </div>
-          {models && (
-            <section className="rc-models" key={`models:${viewKey}:${shellState.scopeKey ?? ''}`}>
-              <p>{zh ? '此账号下的桌面端也使用这些配置。新会话使用默认槽位模型。' : 'These configurations are shared with your desktop for this account. New sessions use the configured slot models.'}</p>
-              <div style={{ display: 'grid', gap: 12, maxWidth: 560, marginTop: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                  <strong>{zh ? '代码与对话模型' : 'Coding & Chat Model'}</strong>
-                  <nimi-model-pill slot-id="main" />
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                  <strong>{zh ? '语音转写模型' : 'Speech Transcription Model'}</strong>
-                  <nimi-model-pill slot-id="transcribe" />
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                  <strong>{zh ? '语音合成模型' : 'Speech Synthesis Model'}</strong>
-                  <nimi-model-pill slot-id="speech" />
-                </div>
-              </div>
-            </section>
-          )}
-        </>
+        <div className="rc-business">
+          <RemoteCompanionApp
+            key={viewKey}
+            connected={shellState.connected}
+            language={language}
+          />
+        </div>
       )}
     </div>
   );

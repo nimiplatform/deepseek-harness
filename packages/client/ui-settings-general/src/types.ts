@@ -89,7 +89,6 @@ export interface NimiDesktopState {
   readonly appId: 'ai.nimi.dsh'
   readonly account?: NimiDesktopAccount
   readonly errorCode?: string
-  readonly errorMessage?: string
 }
 
 /** Nimi Home navigation targets opened via canonical Desktop Open intents. */

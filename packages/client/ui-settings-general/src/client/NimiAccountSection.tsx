@@ -62,8 +62,8 @@ export function NimiAccountSection({
     setActionError(null)
     try {
       await recheck()
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : t('nimi.settingsError'))
+    } catch {
+      setActionError(t('nimi.action.recheckError'))
     } finally {
       setRechecking(false)
     }
@@ -73,24 +73,26 @@ export function NimiAccountSection({
     setActionError(null)
     try {
       await openHome(section)
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : t('nimi.settingsError'))
+    } catch {
+      setActionError(t('nimi.settingsError'))
     }
   }
 
-  const handleImport = async (raw: string): Promise<void> => {
+  const handleImport = async (source: string | File): Promise<void> => {
     if (!importHomeChat) return
-    const trimmed = raw.trim()
-    if (!trimmed) return
     setImporting(true)
     setImportError(null)
     setImportResult(null)
     try {
-      const result = await importHomeChat(trimmed)
-      setImportResult(result)
+      const text = (typeof source === 'string' ? source : await source.text()).trim()
+      if (!text) {
+        setImportError(t('nimi.import.error'))
+        return
+      }
+      setImportResult(await importHomeChat(text))
       setImportJson('')
-    } catch (error) {
-      setImportError(error instanceof Error ? error.message : t('nimi.import.error'))
+    } catch {
+      setImportError(t('nimi.import.error'))
     } finally {
       setImporting(false)
     }
@@ -101,31 +103,15 @@ export function NimiAccountSection({
       <section className={css.card}>
         <div className={css.headerRow}>
           <div className={css.headerCopy}>
-            <h3 className={css.title}>{t('nimi.account.title')}</h3>
+            <h3 className={css.title}>
+              {state.account?.displayName ?? t('nimi.nav.account')}
+              {state.account?.handle ? ` (@${state.account.handle.replace(/^@/u, '')})` : ''}
+            </h3>
             <p className={css.description}>{t('nimi.account.description')}</p>
           </div>
           <span className={css.pill} data-tone={tone}>{statusText}</span>
         </div>
 
-        <dl className={css.metaList}>
-          <dt className={css.metaKey}>{t('nimi.account.identityLabel')}</dt>
-          <dd className={css.metaValue}>
-            {state.account?.displayName ?? t('nimi.account.defaultName')}
-            {state.account?.handle ? ` (@${state.account.handle.replace(/^@/u, '')})` : ''}
-          </dd>
-          {state.account?.userId && (
-            <>
-              <dt className={css.metaKey}>{t('nimi.account.userIdLabel')}</dt>
-              <dd className={css.metaValue}>{state.account.userId}</dd>
-            </>
-          )}
-          <dt className={css.metaKey}>{t('nimi.account.appIdLabel')}</dt>
-          <dd className={css.metaValue}>{state.appId}</dd>
-        </dl>
-
-        {state.errorMessage && (
-          <div className={css.notice} data-tone="error" role="alert">{state.errorMessage}</div>
-        )}
         {actionError && (
           <div className={css.notice} data-tone="error" role="alert">{actionError}</div>
         )}
@@ -169,10 +155,7 @@ export function NimiAccountSection({
               const file = event.target.files?.[0]
               event.target.value = ''
               if (!file) return
-              void file.text().then((text) => {
-                setImportJson(text)
-                return handleImport(text)
-              })
+              void handleImport(file)
             }}
           />
 
@@ -185,7 +168,6 @@ export function NimiAccountSection({
                   id="nimi-home-chat-json"
                   className={css.textarea}
                   value={importJson}
-                  placeholder={t('nimi.import.placeholder')}
                   onChange={(event) => { setImportJson(event.target.value) }}
                 />
               </div>
@@ -196,7 +178,7 @@ export function NimiAccountSection({
                   disabled={importing || !importJson.trim()}
                   onClick={() => { void handleImport(importJson) }}
                 >
-                  {importing ? t('nimi.status.connecting') : t('nimi.import.submit')}
+                  {importing ? t('nimi.import.busy') : t('nimi.import.submit')}
                 </Button>
               </div>
             </div>

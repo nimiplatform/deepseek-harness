@@ -1,110 +1,39 @@
-import { useState, useSyncExternalStore } from 'react';
-import { getNimiShell, openDesktopIntent } from '@nimiplatform/app-shell/runtime';
-import { appId } from './auth/app-identity.js';
-import type {} from '../nimi-app-shell.js';
+import { useEffect, useSyncExternalStore } from 'react';
+import { getNimiShell } from '@nimiplatform/app-shell/runtime';
 
-const labels = {
-  en: {
-    title: 'Models & access',
-    refresh: 'Refresh access',
-    connected: 'Connected to Nimi',
-    connecting: 'Connecting to Nimi…',
-    home: 'Open App settings in Home',
-    mainLabel: 'Coding & Chat Model',
-    mainDesc: 'Primary model for desktop conversations and file edits.',
-    transcribeLabel: 'Speech Transcription Model',
-    transcribeDesc: 'Transcribe voice input into text.',
-    speechLabel: 'Speech Synthesis Model',
-    speechDesc: 'Read assistant replies aloud.',
-  },
-  zh: {
-    title: '模型与访问',
-    refresh: '刷新访问状态',
-    connected: '已连接到 Nimi',
-    connecting: '正在连接 Nimi…',
-    home: '在 Home 中打开应用设置',
-    mainLabel: '代码与对话模型',
-    mainDesc: '桌面会话与文件编辑使用的主模型。',
-    transcribeLabel: '语音转写模型',
-    transcribeDesc: '将语音输入转写为文本。',
-    speechLabel: '语音合成模型',
-    speechDesc: '朗读助手回复内容。',
-  },
-};
-
-function subscribeShell(listener: () => void): () => void {
+function subscribe(listener: () => void) {
   document.addEventListener('nimi:ready', listener);
   document.addEventListener('nimi:state-change', listener);
-  document.addEventListener('nimi:scope-change', listener);
   return () => {
     document.removeEventListener('nimi:ready', listener);
     document.removeEventListener('nimi:state-change', listener);
-    document.removeEventListener('nimi:scope-change', listener);
   };
 }
 
-function isConnected(): boolean {
+function isConnected() {
   return getNimiShell()?.snapshot.runtime.status === 'connected';
 }
 
 export function ModelSettings({ language }: { language: 'en' | 'zh' }) {
-  const connected = useSyncExternalStore(subscribeShell, isConnected, () => false);
-  const text = labels[language];
-  const [error, setError] = useState('');
+  const connected = useSyncExternalStore(subscribe, isConnected);
+  useEffect(() => {
+    if (connected) getNimiShell()?.openModelDrawer('main');
+  }, [connected]);
 
-  async function openHome(section?: 'ai-models') {
-    setError('');
-    try {
-      const result = await openDesktopIntent({
-        intent: { kind: 'open-apps', appId, ...(section ? { section } : {}) },
-      });
-      if (result.status !== 'accepted') throw new Error(result.reasonCode);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
-    }
-  }
-
+  if (!connected) return null;
   return (
-    <section className="nimi-settings">
-      <header className="nimi-heading">
-        <h1>{text.title}</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button type="button" className="nimi-btn" onClick={() => void getNimiShell()?.session?.recheck()}>
-            {text.refresh}
-          </button>
-          <nimi-status-pill variant="pill" align="end" />
-        </div>
-      </header>
-      <div className="nimi-access">
-        <span role="status">{connected ? text.connected : text.connecting}</span>
-        <button type="button" className="nimi-btn" onClick={() => void openHome()}>
-          {text.home}
-        </button>
-      </div>
-      {error && <p role="alert">{error}</p>}
-      <div className="nimi-slots">
-        <div className="nimi-slot-card">
-          <div className="nimi-slot-meta">
-            <strong>{text.mainLabel}</strong>
-            <span>{text.mainDesc}</span>
-          </div>
-          <nimi-model-pill slot-id="main" />
-        </div>
-        <div className="nimi-slot-card">
-          <div className="nimi-slot-meta">
-            <strong>{text.transcribeLabel}</strong>
-            <span>{text.transcribeDesc}</span>
-          </div>
-          <nimi-model-pill slot-id="transcribe" />
-        </div>
-        <div className="nimi-slot-card">
-          <div className="nimi-slot-meta">
-            <strong>{text.speechLabel}</strong>
-            <span>{text.speechDesc}</span>
-          </div>
-          <nimi-model-pill slot-id="speech" />
-        </div>
-      </div>
-    </section>
+    <main className="nimi-settings">
+      <h1>{language === 'zh' ? '对话与语音' : 'Chat and voice'}</h1>
+      <p>
+        {language === 'zh'
+          ? '点窗口边缘的 Nimi 按钮，选择代码生成、语音输入和朗读模型。'
+          : 'Use the Nimi button at the edge of this window to choose models for coding, dictation and read-aloud.'}
+      </p>
+      <p>
+        {language === 'zh'
+          ? '关闭窗口回到工作区。已有对话会保留原来的选择，直到你采用最新配置。'
+          : 'Close this window to return to your workspace. Existing conversations keep their model until you adopt the change.'}
+      </p>
+    </main>
   );
 }

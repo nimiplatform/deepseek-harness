@@ -36,15 +36,12 @@ import { compareGroupOrder } from './group-order.ts'
 import { createSettingsShellStore } from './shell-store.ts'
 import { SettingsRoot } from './SettingsRoot.tsx'
 import { DesktopUpdateBadge } from './DesktopUpdateIndicator.tsx'
-import type { DesktopUpdateBridge } from '../types.ts'
+import type { DesktopUpdateBridge, NimiDesktopBridge } from '../types.ts'
 import { DesktopChannelSource, type DesktopChannelSnapshot } from './desktop-channel-source.ts'
 import { DesktopChannelRow, DesktopChannelToast } from './DesktopChannelRow.tsx'
 import { DesktopUpdateSource } from './desktop-update-source.ts'
 import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
-import { NimiSettingsRow } from './NimiSettingsRow.tsx'
-import { NimiDesktopSource, type PartialNimiDesktopBridge } from './nimi-source.ts'
-import { NimiBrandMark, NimiBrandName } from './NimiBrand.tsx'
-import { NimiAccountLauncher, type NimiAccountLauncherInjected } from './NimiAccountLauncher.tsx'
+import { NimiDesktopSource } from './nimi-source.ts'
 import { NimiAccountSection, type NimiAccountSectionInjected } from './NimiAccountSection.tsx'
 import { NimiModelsSection, type NimiModelsSectionInjected } from './NimiModelsSection.tsx'
 import { NimiIntegrationsSection, type NimiIntegrationsSectionInjected } from './NimiIntegrationsSection.tsx'
@@ -128,7 +125,7 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-settings-general: dictionaries')
   const connection = ctx.get('connection') as ConnectionHandle
   const carrier = (globalThis as typeof globalThis & {
-    dshDesktop?: { protocolVersion: number; updates?: DesktopUpdateBridge; nimi?: PartialNimiDesktopBridge }
+    dshDesktop?: { protocolVersion: number; updates?: DesktopUpdateBridge; nimi?: NimiDesktopBridge }
   }).dshDesktop
   const nimi = carrier?.protocolVersion === 1 ? carrier.nimi : undefined
   const nimiSource = nimi ? new NimiDesktopSource(nimi) : undefined
@@ -143,10 +140,6 @@ export function apply(ctx: ClientContext): void {
   if (subscribeOpenSession !== undefined) {
     ctx.effect(() => subscribeOpenSession(openSession), 'ui-settings-general: nimi open session')
   }
-  if (nimi && !nimi.aiConfig) ctx.slots.inject('settings.general.item', () => ctx.slots.register({
-    name: 'settings.general.item', id: 'nimi-settings', order: 90, locale: NS,
-    inject: () => ({ openNimiSettings: () => nimi.openSettings() }),
-  }, NimiSettingsRow))
   const desktopUpdate = new DesktopUpdateSource(carrier?.protocolVersion === 1 ? carrier.updates : undefined)
   ctx.effect(() => () => { desktopUpdate.dispose() }, 'ui-settings-general: desktop update carrier')
   const channelBridge = carrier?.protocolVersion === 1 ? carrier.updates?.channels : undefined
@@ -174,24 +167,7 @@ export function apply(ctx: ClientContext): void {
   // seat, and the nav label is a thunk the owner resolves per render — no
   // locale/change re-registration wiring.
   const t = ctx.locale.bind(NS)
-  // Managed desktop replaces upstream account, branding, and credential pages with native Option A Nimi surfaces.
   if (nimi && nimiSource) {
-    ctx.slots.inject('sidebar.brand.mark', () =>
-      ctx.slots.inject('sidebar.brand.name', function* () {
-        yield ctx.slots.register({ name: 'sidebar.brand.mark' }, NimiBrandMark)
-        yield ctx.slots.register({ name: 'sidebar.brand.name' }, NimiBrandName)
-      }))
-    ctx.slots.inject('conversation.hero.brand.mark' as 'sidebar.brand.mark', () =>
-      ctx.slots.register({ name: 'conversation.hero.brand.mark' as 'sidebar.brand.mark' }, NimiBrandMark))
-    ctx.slots.inject('settings.launcher', () => ctx.slots.register({
-      name: 'settings.launcher',
-      locale: NS,
-      inject: (): NimiAccountLauncherInjected => ({
-        hooks: { nimiState: nimiSource.store },
-        openHome: section => nimiSource.openHome(section),
-        recheck: () => nimiSource.recheck(),
-      }),
-    }, NimiAccountLauncher))
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       name: 'settings.section',
       id: 'account',
@@ -200,11 +176,10 @@ export function apply(ctx: ClientContext): void {
       label: () => t('nimi.nav.account'),
       inject: (): NimiAccountSectionInjected => ({
         hooks: { nimiState: nimiSource.store },
-        openHome: section => nimiSource.openHome(section),
+        openHome: section => nimi.openHome(section),
         recheck: () => nimiSource.recheck(),
-        ...(typeof nimi.importHomeChat === 'function'
-          ? { importHomeChat: (sourceJson: string) => nimiSource.importHomeChat(sourceJson), openSession }
-          : {}),
+        importHomeChat: sourceJson => nimi.importHomeChat(sourceJson),
+        openSession,
       }),
     }, NimiAccountSection))
     ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -215,9 +190,7 @@ export function apply(ctx: ClientContext): void {
       label: () => t('nimi.nav.models'),
       inject: (): NimiModelsSectionInjected => ({
         openNimiSettings: () => nimi.openSettings(),
-        openHome: section => nimiSource.openHome(section),
-        adoptLatestRevision: configRef => nimiSource.adoptLatestRevision(configRef),
-        ...(nimi.aiConfig ? { aiConfig: nimi.aiConfig } : {}),
+        ...(nimi.adoptLatestRevision ? { adoptLatestRevision: nimi.adoptLatestRevision } : {}),
       }),
     }, NimiModelsSection))
     ctx.slots.inject('settings.section', () => ctx.slots.register({
@@ -227,8 +200,8 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       label: () => t('nimi.nav.integrations'),
       inject: (): NimiIntegrationsSectionInjected => ({
-        listCatalog: () => nimi.integrations ? nimi.integrations.listCatalog() : Promise.resolve([]),
-        openHome: section => nimiSource.openHome(section),
+        listCatalog: () => nimi.integrations.listCatalog(),
+        openHome: section => nimi.openHome(section),
       }),
     }, NimiIntegrationsSection))
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
@@ -237,7 +210,7 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       inject: (): NimiAccessGateInjected => ({
         hooks: { nimiState: nimiSource.store },
-        openHome: section => nimiSource.openHome(section),
+        openHome: section => nimi.openHome(section),
         recheck: () => nimiSource.recheck(),
       }),
     }, NimiAccessGateOverlay))

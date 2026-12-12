@@ -79,21 +79,31 @@ async function enrichNimiState(state: NimiDesktopState): Promise<NimiDesktopStat
 }
 
 function createNimiBridge(): NimiDesktopBridge {
+  const stopBootGate = installNimiPrebootGate()
   return {
     getState: async () => {
       const state = await ipcRenderer.invoke(DESKTOP_IPC.nimiStateGet) as NimiDesktopState
       return enrichNimiState(state)
     },
     subscribeState(listener) {
+      // An account lookup started before sign-out must not reopen the workspace.
+      let revision = 0
       const handle = (_event: Electron.IpcRendererEvent, state: NimiDesktopState): void => {
-        if (state?.status === 'ready' && state.account === undefined) {
-          void enrichNimiState(state).then(listener, () => { listener(state) })
+        const current = ++revision
+        if (state.status === 'ready' && state.account === undefined) {
+          void enrichNimiState(state).then((next) => {
+            if (current === revision) listener(next)
+          })
         } else {
           listener(state)
         }
       }
       ipcRenderer.on(DESKTOP_IPC.nimiStateChanged, handle)
-      return () => { ipcRenderer.off(DESKTOP_IPC.nimiStateChanged, handle) }
+      stopBootGate()
+      return () => {
+        revision++
+        ipcRenderer.off(DESKTOP_IPC.nimiStateChanged, handle)
+      }
     },
     recheckSession: async () => {
       const state = await ipcRenderer.invoke(DESKTOP_IPC.nimiRecheck) as NimiDesktopState
@@ -131,11 +141,10 @@ function createNimiBridge(): NimiDesktopBridge {
 }
 
 /**
- * Lightweight pre-boot Access Gate rendered inside the main window if Nimi Home is signed out
- * or Runtime is unavailable before the Cordis client finishes booting. Once Cordis mounts
- * `NimiAccessGateOverlay` (`[data-nimi-access-gate="true"]`), this fallback removes itself.
+ * Workspace boot waits for access. Hand the prompt to the client as soon as
+ * it subscribes so a later session change only creates one dialog.
  */
-function installNimiPrebootGate(): void {
+function installNimiPrebootGate(): () => void {
   const GATE_ID = 'dsh-nimi-preboot-gate'
   const removeGate = (): void => {
     document.getElementById(GATE_ID)?.remove()
@@ -143,10 +152,6 @@ function installNimiPrebootGate(): void {
   const renderGate = (state: NimiDesktopState): void => {
     if (!document.body) return
     if (state.status !== 'signed-out' && state.status !== 'unavailable') {
-      removeGate()
-      return
-    }
-    if (document.querySelector('[data-nimi-access-gate="true"]') !== null) {
       removeGate()
       return
     }
@@ -166,12 +171,11 @@ function installNimiPrebootGate(): void {
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif',
     ].join(';')
     const title = state.status === 'signed-out'
-      ? (isZh ? '请在 Nimi Home 中登录' : 'Sign in via Nimi Home')
-      : (isZh ? 'Nimi Runtime 暂不可用' : 'Nimi Runtime unavailable')
+      ? (isZh ? '请通过 Nimi Home 登录' : 'Sign in with Nimi Home')
+      : (isZh ? '暂时无法打开工作区' : 'Workspace unavailable')
     const description = state.status === 'signed-out'
-      ? (isZh ? 'Nimi DSH 需要有效的 Nimi Home 会话才能访问您的工作区和模型配置。' : 'Nimi DSH needs an active Nimi Home session to access your workspace and models.')
-      : (isZh ? '无法连接到 Nimi Runtime。请确认 Nimi Home 正在运行，然后重新检查访问权限。' : 'Could not reach Nimi Runtime. Ensure Nimi Home is running, then recheck access.')
-    const detail = state.errorMessage || state.errorCode || ''
+      ? (isZh ? '登录后，回到这里重新检查即可打开工作区。' : 'After signing in, recheck access here to open your workspace.')
+      : (isZh ? '请打开电脑上的 Nimi Home，检查此应用的权限。' : 'Open Nimi Home on your PC and check access for this app.')
 
     const card = document.createElement('div')
     card.style.cssText = [
@@ -181,10 +185,6 @@ function installNimiPrebootGate(): void {
       'box-shadow:0 20px 50px rgba(0,0,0,0.22)', 'display:flex', 'flex-direction:column', 'gap:14px',
     ].join(';')
 
-    const badge = document.createElement('div')
-    badge.textContent = 'Nimi DSH'
-    badge.style.cssText = `font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;color:${dark ? '#93c5fd' : '#2563eb'};`
-
     const heading = document.createElement('h1')
     heading.textContent = title
     heading.style.cssText = 'margin:0;font-size:20px;line-height:28px;font-weight:600;'
@@ -193,13 +193,8 @@ function installNimiPrebootGate(): void {
     body.textContent = description
     body.style.cssText = `margin:0;font-size:14px;line-height:22px;color:${dark ? '#cbd5e1' : '#4b5563'};`
 
-    card.append(badge, heading, body)
-    if (detail) {
-      const code = document.createElement('div')
-      code.textContent = detail
-      code.style.cssText = `font-size:12px;line-height:18px;padding:8px 10px;border-radius:8px;background:${dark ? 'rgba(255,255,255,0.06)' : '#f3f4f6'};color:${dark ? '#94a3b8' : '#6b7280'};word-break:break-word;`
-      card.append(code)
-    }
+    host.setAttribute('aria-label', title)
+    card.append(heading, body)
 
     const actions = document.createElement('div')
     actions.style.cssText = 'display:flex;gap:10px;margin-top:6px;flex-wrap:wrap;'
@@ -209,7 +204,9 @@ function installNimiPrebootGate(): void {
     openBtn.textContent = isZh ? '打开 Nimi Home' : 'Open Nimi Home'
     openBtn.style.cssText = 'flex:1;min-width:140px;height:38px;padding:0 16px;border:0;border-radius:10px;font-size:14px;font-weight:500;cursor:pointer;background:#2563eb;color:#ffffff;'
     openBtn.addEventListener('click', () => {
-      void ipcRenderer.invoke(DESKTOP_IPC.nimiOpenHome, state.status === 'signed-out' ? 'account' : 'apps').catch(() => undefined)
+      void ipcRenderer.invoke(DESKTOP_IPC.nimiOpenHome, state.status === 'signed-out' ? 'account' : 'apps').catch(() => {
+        body.textContent = isZh ? '无法打开 Nimi Home，请手动打开后重试。' : 'Open Nimi Home manually and try again.'
+      })
     })
 
     const recheckBtn = document.createElement('button')
@@ -218,7 +215,9 @@ function installNimiPrebootGate(): void {
     recheckBtn.style.cssText = `flex:1;min-width:140px;height:38px;padding:0 16px;border:1px solid ${dark ? 'rgba(255,255,255,0.18)' : 'rgba(15,23,42,0.16)'};border-radius:10px;font-size:14px;font-weight:500;cursor:pointer;background:transparent;color:${dark ? '#f3f4f6' : '#111827'};`
     recheckBtn.addEventListener('click', () => {
       recheckBtn.disabled = true
-      void ipcRenderer.invoke(DESKTOP_IPC.nimiRecheck).finally(() => { recheckBtn.disabled = false })
+      void ipcRenderer.invoke(DESKTOP_IPC.nimiRecheck).catch(() => {
+        body.textContent = isZh ? '未能确认访问权限，请打开 Nimi Home 后重试。' : 'Could not check access. Open Nimi Home and try again.'
+      }).finally(() => { recheckBtn.disabled = false })
     })
 
     actions.append(openBtn, recheckBtn)
@@ -226,13 +225,20 @@ function installNimiPrebootGate(): void {
     host.replaceChildren(card)
   }
 
-  ipcRenderer.on(DESKTOP_IPC.nimiStateChanged, (_event, state: NimiDesktopState) => {
+  const pending = new AbortController()
+  const handle = (_event: Electron.IpcRendererEvent, state: NimiDesktopState): void => {
     if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', () => { renderGate(state) }, { once: true })
+      document.addEventListener('DOMContentLoaded', () => { renderGate(state) }, { once: true, signal: pending.signal })
     } else {
       renderGate(state)
     }
-  })
+  }
+  ipcRenderer.on(DESKTOP_IPC.nimiStateChanged, handle)
+  return () => {
+    pending.abort()
+    ipcRenderer.off(DESKTOP_IPC.nimiStateChanged, handle)
+    removeGate()
+  }
 }
 
 function createProductApi(): DshDesktopProductApi {
@@ -331,9 +337,6 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke(PLATFORM_IPC.bounds, bounds),
     close: () => ipcRenderer.invoke(PLATFORM_IPC.close),
   })
-  if (process.argv.includes('--nimi-managed') && process.isMainFrame) {
-    installNimiPrebootGate()
-  }
 }
 
 markDocumentPlatform()

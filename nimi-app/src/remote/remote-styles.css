@@ -398,14 +398,8 @@ html, body, #root {
   font-size: 14px;
 }
 
-.rc-tabs { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--rc-border); }
-.rc-tabs [aria-pressed=true] { color: var(--rc-accent); border-color: var(--rc-accent); }
 .rc-business { display: flex; flex: 1; min-height: 0; flex-direction: column; }
-.rc-business[hidden] { display: none; }
-.rc-models { overflow: auto; padding: clamp(16px, 3vw, 40px); }
-.rc-models > h1 { font-size: 1.5rem; font-weight: 650; }
-.rc-models > p, .rc-offline { padding: 8px 0 16px; color: var(--rc-text-muted); }
-.rc-offline { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--rc-border); }
+.rc-offline { color: var(--rc-text-muted); margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--rc-border); }
 .rc-mobile-nav { display: none; }
 .rc-thread { padding: clamp(18px, 3vw, 42px); gap: 22px; }
 .rc-msg { max-width: min(82%, 760px); padding: 14px 18px; font-size: 15px; line-height: 1.65; }

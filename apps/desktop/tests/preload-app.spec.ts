@@ -95,6 +95,34 @@ it('exposes the Nimi settings entry without upstream update controls in the mana
   }
 })
 
+it('hands off the boot prompt and ignores account details returned after sign-out', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  vi.stubGlobal('process', { ...process, argv: [...process.argv, '--nimi-managed'] })
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  const onState = () => electron.ipcRenderer.on.mock.calls.filter(([channel]) => channel === DESKTOP_IPC.nimiStateChanged).at(-1)![1]
+  const boot = onState()
+  const signedOut = { status: 'signed-out', appId: 'ai.nimi.dsh', errorCode: 'session-invalid' }
+  boot(null, signedOut)
+  const dialog = document.querySelector('[role="dialog"]')
+  expect(dialog).not.toBeNull()
+  expect(dialog?.textContent).not.toContain('session-invalid')
+
+  const listener = vi.fn()
+  const unsubscribe = api.nimi!.subscribeState(listener)
+  expect(dialog?.isConnected).toBe(false)
+  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.nimiStateChanged, boot)
+  const account = Promise.withResolvers<unknown>()
+  electron.ipcRenderer.invoke.mockReturnValueOnce(account.promise)
+  const notify = onState()
+  notify(null, { status: 'ready', appId: 'ai.nimi.dsh' })
+  notify(null, signedOut)
+  account.resolve({ ok: true, value: { currentUser: { state: 'ready', value: { displayName: 'Grace' } } } })
+  await new Promise<void>((resolve) => { setImmediate(resolve) })
+  expect(listener.mock.calls).toEqual([[signedOut]])
+  unsubscribe()
+})
+
 it('limits product documents to update status and a native confirmation action', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/index.html'))
   await import('../src/preload-app.ts')

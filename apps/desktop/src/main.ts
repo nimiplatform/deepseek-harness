@@ -462,12 +462,10 @@ async function main(): Promise<void> {
       || normalized.includes('session-invalid')
       || normalized.includes('access-denied')
       || normalized.includes('sign')
-    const errorMessage = fields.message || (error instanceof Error ? error.message : String(error))
     return {
       status: signedOut ? 'signed-out' : 'unavailable',
       appId: 'ai.nimi.dsh',
       errorCode,
-      ...(errorMessage ? { errorMessage } : {}),
     }
   }
   const publishNimiState = (next: NimiDesktopState): NimiDesktopState => {

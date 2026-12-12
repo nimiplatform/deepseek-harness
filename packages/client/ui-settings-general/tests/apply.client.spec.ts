@@ -220,20 +220,27 @@ describe('ui-settings-general apply', () => {
     }
   })
 
-  managed('opens the same protected settings window from the managed Models section and General row', async ({ mock, start }) => {
+  managed('keeps workspace navigation native and opens the protected model window once', async ({ mock, start }) => {
     const open = vi.fn(async () => {})
-    vi.stubGlobal('dshDesktop', { protocolVersion: 1, nimi: { openSettings: open } })
+    const state = { status: 'ready', appId: 'ai.nimi.dsh' }
+    vi.stubGlobal('dshDesktop', { protocolVersion: 1, nimi: {
+      openSettings: open,
+      subscribeState: () => () => {},
+      getState: async () => state,
+      recheckSession: async () => state,
+    } })
     onTestFinished(() => { vi.unstubAllGlobals() })
     const { c } = await client(mock, start)
     const models = ownEntries(c, 'settings.section').find(entry => entry.options.id === 'models')!
-    const general = c.ctx.slots.entries('settings.general.item').find(entry => entry.options.id === 'nimi-settings')!
-    for (const entry of [models, general]) {
-      const injected: unknown = entry.inject!()
-      if (typeof injected !== 'object' || injected === null || !('openNimiSettings' in injected)
-        || typeof injected.openNimiSettings !== 'function') throw new Error('Missing Nimi settings action')
-      await injected.openNimiSettings()
-    }
-    expect(open).toHaveBeenCalledTimes(2)
+    expect(c.ctx.slots.entries('settings.general.item').some(entry => entry.options.id === 'nimi-settings')).toBe(false)
+    expect(c.ctx.slots.entries('settings.launcher')).toHaveLength(0)
+    expect(c.ctx.slots.entries('sidebar.brand.mark')).toHaveLength(0)
+    expect(c.ctx.slots.entries('sidebar.brand.name')).toHaveLength(0)
+    const injected: unknown = models.inject!()
+    if (typeof injected !== 'object' || injected === null || !('openNimiSettings' in injected)
+      || typeof injected.openNimiSettings !== 'function') throw new Error('Missing Nimi settings action')
+    await injected.openNimiSettings()
+    expect(open).toHaveBeenCalledOnce()
   })
 
   it('removes the Desktop channel row and shell subscription when its plugin unloads', async ({ mock, start }) => {

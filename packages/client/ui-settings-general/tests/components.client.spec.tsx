@@ -8,7 +8,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { allowAllAccess, bindSnapshotSelector, RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { GeneralSectionComponentProps } from '../src/client/GeneralSection.tsx'
 import { GeneralSection } from '../src/client/GeneralSection.tsx'
-import { NimiSettingsRow } from '../src/client/NimiSettingsRow.tsx'
 import {
   GeneralGroup, DisplayGroup, InteractionGroup, NotificationsGroup, DataGroup, UpdatesGroup,
 } from '../src/client/GeneralGroup.tsx'
@@ -149,15 +148,6 @@ describe('General group bodies', () => {
 })
 
 describe('GeneralSection', () => {
-  it('opens the injected Nimi settings window and exposes a failed open', async () => {
-    const openNimiSettings = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('unavailable'))
-    const view = render(<NimiSettingsRow {...kit} t={t} openNimiSettings={openNimiSettings} />)
-    fireEvent.click(view.getByRole('button'))
-    await waitFor(() => { expect(openNimiSettings).toHaveBeenCalledTimes(1) })
-    expect(view.queryByRole('alert')).toBeNull()
-    fireEvent.click(view.getByRole('button'))
-    await waitFor(() => { expect(view.getByRole('alert').textContent).toBe(en['nimi.settingsError']) })
-  })
   function mount(groups: readonly { id: string; label: string }[]) {
     const source = createSnapshotStore(groups)
     const renderSlot = vi.fn(

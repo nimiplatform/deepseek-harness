@@ -183,7 +183,7 @@
   flex-shrink: 0;
   gap: 3px;
   padding: 2px 4px 5px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2, var(--dsw-alias-border-l1));
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   margin-bottom: 3px;
 }
 

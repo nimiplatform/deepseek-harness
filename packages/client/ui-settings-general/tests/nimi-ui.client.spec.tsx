@@ -5,13 +5,11 @@ import { allowAllAccess, bindSnapshotSelector, contextMenuHook, responsiveHooks,
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en } from '../src/client/locales.ts'
-import { NimiAccountLauncher } from '../src/client/NimiAccountLauncher.tsx'
 import { NimiAccountSection } from '../src/client/NimiAccountSection.tsx'
 import { NimiModelsSection } from '../src/client/NimiModelsSection.tsx'
 import { NimiIntegrationsSection } from '../src/client/NimiIntegrationsSection.tsx'
 import { NimiAccessGateOverlay } from '../src/client/NimiAccessGateOverlay.tsx'
-import { NimiBrandMark, NimiBrandName } from '../src/client/NimiBrand.tsx'
-import type { NimiDesktopAiConfigSnapshot, NimiDesktopState } from '../src/types.ts'
+import type { NimiDesktopState } from '../src/types.ts'
 
 afterEach(() => { cleanup() })
 
@@ -39,51 +37,15 @@ const t = ((key: string, params?: Record<string, string>) => {
   return copy
 }) as never
 
-describe('Option A Native Nimi Cordis UI', () => {
-  it('renders NimiBrandMark and NimiBrandName cleanly', () => {
-    render(<div><NimiBrandMark size={20} /><NimiBrandName /></div>)
-    expect(screen.getByText('Nimi DSH')).toBeTruthy()
-  })
-
-  it('renders NimiAccountLauncher with account status and opens Settings/Home actions', () => {
-    const store = createSnapshotStore<NimiDesktopState>({
-      status: 'ready',
-      appId: 'ai.nimi.dsh',
-      account: { displayName: 'Ada Lovelace', handle: 'ada' },
-    })
-    const openSettings = vi.fn()
-    const openHome = vi.fn(async () => {})
-    const recheck = vi.fn(async () => store.getSnapshot())
-
-    render(
-      <NimiAccountLauncher
-        {...kit}
-        t={t}
-        wide={true}
-        settingsOpen={false}
-        openSettings={openSettings}
-        openOnboarding={() => {}}
-        useNimiState={bindSnapshotSelector(store)}
-        openHome={openHome}
-        recheck={recheck}
-      />,
-    )
-
-    const trigger = screen.getByRole('button', { name: /Ada Lovelace/ })
-    expect(trigger.getAttribute('data-nimi-status')).toBe('ready')
-    fireEvent.click(trigger)
-    fireEvent.click(screen.getByText(en['nimi.nav.models']))
-    expect(openSettings).toHaveBeenCalledWith('models')
-  })
-
+describe('Desktop workspace and model access', () => {
   it('shows NimiAccessGateOverlay only when signed-out or unavailable and triggers Recheck / Open Home', async () => {
     const store = createSnapshotStore<NimiDesktopState>({
       status: 'signed-out',
       appId: 'ai.nimi.dsh',
-      errorMessage: 'Session expired',
+      errorCode: 'session-invalid',
     })
     const openHome = vi.fn(async () => {})
-    const recheck = vi.fn(async (): Promise<NimiDesktopState> => ({ status: 'ready', appId: 'ai.nimi.dsh' }))
+    const recheck = vi.fn().mockRejectedValue(new Error('internal diagnostics'))
 
     render(
       <NimiAccessGateOverlay
@@ -96,11 +58,13 @@ describe('Option A Native Nimi Cordis UI', () => {
     )
 
     expect(screen.getByRole('dialog')).toBeTruthy()
-    expect(screen.getByText('Session expired')).toBeTruthy()
+    expect(screen.getByText(en['nimi.gate.signedOutDescription'])).toBeTruthy()
+    expect(screen.queryByText('session-invalid')).toBeNull()
     fireEvent.click(screen.getByText(en['nimi.action.openHome']))
     expect(openHome).toHaveBeenCalledWith('account')
     fireEvent.click(screen.getByText(en['nimi.action.recheck']))
-    await waitFor(() => expect(recheck).toHaveBeenCalledOnce())
+    expect((await screen.findByRole('alert')).textContent).toBe(en['nimi.action.recheckError'])
+    expect(recheck).toHaveBeenCalledOnce()
   })
 
   it('renders NimiAccountSection and imports nimi.home-chat.v1 JSON into a session', async () => {
@@ -132,7 +96,12 @@ describe('Option A Native Nimi Cordis UI', () => {
       />,
     )
 
-    expect(screen.getByText(/Grace/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Grace (@grace)' })).toBeTruthy()
+    const picker = document.querySelector('input[type="file"]')!
+    const unreadable = { text: async () => { throw new Error('unreadable') } }
+    fireEvent.change(picker, { target: { files: [unreadable] } })
+    expect((await screen.findByRole('alert')).textContent).toBe(en['nimi.import.error'])
+    expect(importHomeChat).not.toHaveBeenCalled()
     const textarea = screen.getByLabelText(en['nimi.import.jsonLabel'])
     fireEvent.change(textarea, { target: { value: '{"format":"nimi.home-chat.v1","messages":[]}' } })
     fireEvent.click(screen.getByText(en['nimi.import.submit']))
@@ -143,78 +112,27 @@ describe('Option A Native Nimi Cordis UI', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
-  it('renders NimiModelsSection with Wave D1 slot overview and opens Nimi Model Settings', async () => {
-    const snapshots: Record<string, NimiDesktopAiConfigSnapshot> = {
-      main: {
-        record: { slotId: 'main', revision: 'rev-1' },
-        revision: 'rev-1',
-        config: {
-          capabilities: [{
-            capabilityContract: 'text.generate',
-            requiredFeatures: [],
-            route: { oneofKind: 'local', local: { loadoutRef: 'local-1' } },
-          }],
-        },
-        effectiveSelections: [{
-          capabilityContract: 'text.generate',
-          state: 'ready',
-          resource: { oneofKind: 'local', local: { loadoutRef: 'local-1', label: 'Qwen Local' } },
-          reasons: [],
-        }],
-      },
-      transcribe: {
-        record: { slotId: 'transcribe', revision: 'rev-1' },
-        revision: 'rev-1',
-        config: { capabilities: [] },
-        effectiveSelections: [{
-          capabilityContract: 'audio.transcribe',
-          state: 'ready',
-          resource: {
-            oneofKind: 'cloud',
-            cloud: {
-              connector: { connectorRef: 'conn-openai', label: 'openai' },
-              target: {
-                label: 'whisper-1',
-                target: { provider: 'openai', modelId: 'whisper-1', targetSource: 'catalog' },
-              },
-            },
-          },
-          reasons: [],
-        }],
-      },
-      speech: {
-        record: { slotId: 'speech', revision: 'rev-1' },
-        revision: 'rev-1',
-        config: { capabilities: [] },
-        effectiveSelections: [],
-      },
-    }
-
-    const aiConfig = {
-      get: vi.fn(async (q?: { slotId?: string }) => snapshots[q?.slotId ?? 'main'] ?? snapshots.main!),
-      listOptions: vi.fn(async () => ({ kind: 'cloud-connectors' as const, options: [], truncated: false })),
-    }
-    const openNimiSettings = vi.fn(async () => {})
+  it('opens the protected drawer without adopting a model change until requested', async () => {
+    const openNimiSettings = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('unavailable'))
     const adoptLatestRevision = vi.fn(async () => {})
-
     render(
       <NimiModelsSection
         {...kit}
         t={t}
         close={() => {}}
         openNimiSettings={openNimiSettings}
-        openHome={vi.fn(async () => {})}
         adoptLatestRevision={adoptLatestRevision}
-        aiConfig={aiConfig}
       />,
     )
-
-    await waitFor(() => expect(screen.getByText(/Qwen Local/)).toBeTruthy())
-    expect(screen.getByText(/openai · whisper-1/)).toBeTruthy()
     fireEvent.click(screen.getByText(en['nimi.open']))
     expect(openNimiSettings).toHaveBeenCalledOnce()
+    expect(adoptLatestRevision).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText(en['nimi.models.adoptRevision']))
-    await waitFor(() => expect(adoptLatestRevision).toHaveBeenCalledWith('main'))
+    expect(await screen.findByRole('status')).toBeTruthy()
+    expect(adoptLatestRevision).toHaveBeenCalledWith('main')
+    fireEvent.click(screen.getByText(en['nimi.open']))
+    expect((await screen.findByRole('alert')).textContent).toBe(en['nimi.settingsError'])
+    expect(screen.queryByRole('status')).toBeNull()
   })
 
   it('renders NimiIntegrationsSection listing read and write operations', async () => {

@@ -26,8 +26,8 @@ export function NimiIntegrationsSection({ listCatalog, openHome, t }: NimiIntegr
     try {
       const list = await listCatalog()
       setTargets(list)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('nimi.integrations.loadError'))
+    } catch {
+      setError(t('nimi.integrations.loadError'))
     } finally {
       setLoading(false)
     }
@@ -49,7 +49,7 @@ export function NimiIntegrationsSection({ listCatalog, openHome, t }: NimiIntegr
             <Button variant="outline" size="sm" disabled={loading} onClick={() => { void refresh() }}>
               {t('nimi.action.refresh')}
             </Button>
-            <Button variant="primary" size="sm" onClick={() => { void openHome('integrations').catch(() => undefined) }}>
+            <Button variant="primary" size="sm" onClick={() => { void openHome('integrations').catch(() => { setError(t('nimi.settingsError')) }) }}>
               {t('nimi.integrations.manageInHome')}
             </Button>
           </div>
@@ -66,10 +66,7 @@ export function NimiIntegrationsSection({ listCatalog, openHome, t }: NimiIntegr
           <div className={css.headerRow}>
             <div>
               <h4 className={css.title}>{target.displayName}</h4>
-              <p className={css.description}>
-                {target.integrationId}
-                {target.accountLabel ? ` · ${target.accountLabel}` : ''}
-              </p>
+              {target.accountLabel && <p className={css.description}>{target.accountLabel}</p>}
             </div>
             <span className={css.pill} data-tone={target.available ? 'ready' : 'error'}>
               {target.available ? t('nimi.integrations.available') : t('nimi.integrations.unavailable')}

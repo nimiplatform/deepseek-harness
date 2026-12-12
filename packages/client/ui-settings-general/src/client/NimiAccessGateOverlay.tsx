@@ -25,6 +25,7 @@ export function NimiAccessGateOverlay({ useNimiState, openHome, recheck, t }: Ni
   const state = useNimiState(s => s)
   const titleId = useId()
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   if (state.status !== 'signed-out' && state.status !== 'unavailable') return null
 
@@ -36,27 +37,26 @@ export function NimiAccessGateOverlay({ useNimiState, openHome, recheck, t }: Ni
     : t('nimi.gate.unavailableDescription')
 
   const handleRecheck = async (): Promise<void> => {
+    setError(null)
     setBusy(true)
     try {
       await recheck()
     } catch {
-      // State store reports the latest posture.
+      setError(t('nimi.action.recheckError'))
     } finally {
       setBusy(false)
     }
   }
 
   return createPortal(
-    <div className={css.overlay} data-nimi-access-gate="true" role="presentation">
+    <div className={css.overlay} role="presentation">
       <div className={css.dialog} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className={css.header}>
           <NimiBrandMark size={28} />
           <h2 id={titleId} className={css.title}>{title}</h2>
         </div>
         <p className={css.body}>{description}</p>
-        {state.errorMessage && (
-          <div className={css.errorBox} role="alert">{state.errorMessage}</div>
-        )}
+        {error && <div className={css.errorBox} role="alert">{error}</div>}
         <div className={css.actions}>
           <Button
             variant="outline"
@@ -67,7 +67,12 @@ export function NimiAccessGateOverlay({ useNimiState, openHome, recheck, t }: Ni
           </Button>
           <Button
             variant="primary"
-            onClick={() => { void openHome('account').catch(() => undefined) }}
+            onClick={() => {
+              setError(null)
+              void openHome(state.status === 'signed-out' ? 'account' : 'apps').catch(() => {
+                setError(t('nimi.settingsError'))
+              })
+            }}
           >
             {t('nimi.action.openHome')}
           </Button>

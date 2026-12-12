@@ -3,8 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write nimi-app/README.md
 /:
-  en: 0bf1a37f3071ffe9
-  zh: 706d73ad419e5751
+  en: 158080e40c50e03e
+  zh: 20aa8e7227db1e9b
 /nimi-dsh:
-  en: f101ac8bec1f6a36
-  zh: 26c130b0f2934485
+  en: 36f1639cde56dcb9
+  zh: 7c1f47d8cdb5fe69
+/nimi-dsh/development:
+  en: 633d5a972665d586
+  zh: 06f58157b3897128
+/nimi-dsh/verification-and-packaging:
+  en: 452ce2c1350bf449
+  zh: 7893a05b92cf0a6e

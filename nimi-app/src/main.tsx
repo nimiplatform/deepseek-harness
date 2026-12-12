@@ -34,11 +34,7 @@ function renderSettings() {
   const raw = document.documentElement.lang;
   const language: 'en' | 'zh' = raw === 'zh' ? 'zh' : 'en';
   document.title = language === 'zh' ? 'Nimi DSH 设置' : 'Nimi DSH settings';
-  root.render(
-    <div className="nimi-settings-window">
-      <ModelSettings language={language} />
-    </div>,
-  );
+  root.render(<ModelSettings language={language} />);
 }
 
 window.addEventListener('languagechange', renderSettings);
