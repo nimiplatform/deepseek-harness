@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { getNimiShell, waitForNimiShell, type NimiShellElement } from '@nimiplatform/app-shell';
+import { syncModelLabels } from '../src/shell/model-labels.js';
 import iconUrl from '../icon.png';
 import { RemoteCompanionApp, type RemoteLocale } from '../src/remote/RemoteCompanionApp.js';
 import '../src/remote/remote-styles.css';
@@ -80,6 +81,8 @@ function WebCompanionShell() {
   useEffect(() => {
     window.localStorage.setItem('nimi-dsh-remote-locale', language);
     document.documentElement.lang = language;
+    const shell = getNimiShell();
+    if (shell) syncModelLabels(shell, language);
     document.title = language === 'zh' ? 'Nimi DSH — 远程控制台' : 'Nimi DSH — Remote Companion';
   }, [language]);
 
@@ -118,7 +121,11 @@ function WebCompanionShell() {
     document.addEventListener('nimi:scope-change', sync);
     document.addEventListener('nimi:disconnected', sync);
     document.addEventListener('nimi:revoked', handleRevoked);
-    void waitForNimiShell({ signal: controller.signal }).then(sync, () => {});
+    void waitForNimiShell({ signal: controller.signal }).then((shell) => {
+      if (disposed) return;
+      syncModelLabels(shell, document.documentElement.lang === 'zh' ? 'zh' : 'en');
+      sync();
+    }, () => {});
     return () => {
       disposed = true;
       controller.abort();

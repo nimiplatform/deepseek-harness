@@ -4,6 +4,7 @@ import {
   getNimiShell,
   type NimiShellBootstrap,
 } from '@nimiplatform/app-shell/runtime';
+import { syncModelLabels } from './shell/model-labels.js';
 import { ModelSettings } from './shell/model-settings.js';
 import './styles.css';
 
@@ -44,6 +45,7 @@ function renderSettings() {
   const raw = document.documentElement.lang;
   const language: 'en' | 'zh' = raw === 'zh' ? 'zh' : 'en';
   document.title = language === 'zh' ? 'Nimi DSH 设置' : 'Nimi DSH settings';
+  syncModelLabels(shell, language);
   root.render(<ModelSettings language={language} />);
 }
 
