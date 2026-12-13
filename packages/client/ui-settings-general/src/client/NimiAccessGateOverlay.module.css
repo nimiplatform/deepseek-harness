@@ -6,8 +6,7 @@
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: var(--dsw-alias-bg-mask-1);
-  backdrop-filter: var(--dsw-mask-blur);
+  background: var(--dsw-alias-bg-layer-2);
 }
 
 .dialog {

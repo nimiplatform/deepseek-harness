@@ -2,113 +2,11 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ChildProcess } from 'node:child_process'
 import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/electron/main'
-import { runtimeAIConfigStructToJson } from '@nimiplatform/sdk/ai'
 import type { NimiIntegrationCall, NimiIntegrationTarget, NimiAppActivityPutInput } from '@nimiplatform/sdk/app'
 import { extractNimiErrorFields } from '@nimiplatform/sdk/types'
-import type {
-  NimiDesktopAiConfigIntent,
-  NimiDesktopAiConfigSnapshot,
-  NimiDesktopIntegrationTargetView,
-} from './ipc.ts'
+import type { NimiDesktopIntegrationTargetView } from './ipc.ts'
 
 export const NIMI_DSH_SESSION_PROVIDER_ID = 'ai.nimi.dsh.sessions'
-
-function isProtobufStruct(value: unknown): value is { fields: Record<string, unknown> } {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    && 'fields' in value && typeof (value as { fields?: unknown }).fields === 'object'
-    && (value as { fields?: unknown }).fields !== null
-}
-
-function unwrapStructLike(value: unknown): Record<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
-  if (isProtobufStruct(value)) {
-    return runtimeAIConfigStructToJson(value as Parameters<typeof runtimeAIConfigStructToJson>[0]) as Record<string, unknown>
-  }
-  return value as Record<string, unknown>
-}
-
-function normalizeCloudTargetForUi(raw: unknown): {
-  provider: string
-  modelId: string
-  wireDialect?: string
-  targetSource: 'catalog' | 'discovered' | 'direct'
-  providerBindingId?: string
-} {
-  const unwrapped = unwrapStructLike(raw) ?? {}
-  const provider = typeof unwrapped.provider === 'string' ? unwrapped.provider : ''
-  const modelId = typeof unwrapped.modelId === 'string' ? unwrapped.modelId : ''
-  const targetSource = unwrapped.targetSource === 'catalog' || unwrapped.targetSource === 'discovered' || unwrapped.targetSource === 'direct'
-    ? unwrapped.targetSource
-    : 'catalog'
-  return {
-    provider,
-    modelId,
-    ...(typeof unwrapped.wireDialect === 'string' && unwrapped.wireDialect ? { wireDialect: unwrapped.wireDialect } : {}),
-    targetSource,
-    ...(typeof unwrapped.providerBindingId === 'string' && unwrapped.providerBindingId
-      ? { providerBindingId: unwrapped.providerBindingId }
-      : {}),
-  }
-}
-
-function projectAiConfigIntentForUi(raw: unknown): NimiDesktopAiConfigIntent {
-  const intent = raw as Record<string, unknown>
-  const capabilityContract = typeof intent.capabilityContract === 'string' ? intent.capabilityContract : ''
-  const requiredFeatures = Array.isArray(intent.requiredFeatures)
-    ? intent.requiredFeatures.filter((item): item is string => typeof item === 'string')
-    : []
-  const defaults = unwrapStructLike(intent.defaults)
-  const route = intent.route as Record<string, unknown> | undefined
-  if (route?.oneofKind === 'cloud' && typeof route.cloud === 'object' && route.cloud !== null) {
-    const cloud = route.cloud as Record<string, unknown>
-    return {
-      capabilityContract,
-      requiredFeatures,
-      ...(defaults && Object.keys(defaults).length > 0 ? { defaults } : {}),
-      route: {
-        oneofKind: 'cloud',
-        cloud: {
-          connectorRef: typeof cloud.connectorRef === 'string' ? cloud.connectorRef : '',
-          target: normalizeCloudTargetForUi(cloud.target),
-        },
-      },
-    }
-  }
-  if (route?.oneofKind === 'local') {
-    const local = (typeof route.local === 'object' && route.local !== null ? route.local : {}) as Record<string, unknown>
-    return {
-      capabilityContract,
-      requiredFeatures,
-      ...(defaults && Object.keys(defaults).length > 0 ? { defaults } : {}),
-      route: {
-        oneofKind: 'local',
-        local: typeof local.loadoutRef === 'string' && local.loadoutRef ? { loadoutRef: local.loadoutRef } : {},
-      },
-    }
-  }
-  return {
-    capabilityContract,
-    requiredFeatures,
-    ...(defaults && Object.keys(defaults).length > 0 ? { defaults } : {}),
-    route: { oneofKind: undefined },
-  }
-}
-
-/** Convert SDK Protobuf Struct fields inside an AIConfig snapshot into plain JSON objects for renderer UI. */
-export function projectAiConfigSnapshotForUi<T extends { config?: { capabilities?: readonly unknown[] } | null }>(
-  snapshot: T,
-): T & Pick<NimiDesktopAiConfigSnapshot, 'config'> {
-  if (!snapshot.config || !Array.isArray(snapshot.config.capabilities)) {
-    return snapshot as T & Pick<NimiDesktopAiConfigSnapshot, 'config'>
-  }
-  return {
-    ...snapshot,
-    config: {
-      ...snapshot.config,
-      capabilities: snapshot.config.capabilities.map(projectAiConfigIntentForUi),
-    },
-  }
-}
 
 const MAX_INTEGRATION_INPUT_BYTES = 128 * 1024
 const MAX_HOME_CHAT_IMPORT_BYTES = 4 * 1024 * 1024

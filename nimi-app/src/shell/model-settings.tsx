@@ -1,38 +1,16 @@
-import { useEffect, useSyncExternalStore } from 'react';
-import { getNimiShell } from '@nimiplatform/app-shell/runtime';
-
-function subscribe(listener: () => void) {
-  document.addEventListener('nimi:ready', listener);
-  document.addEventListener('nimi:state-change', listener);
-  return () => {
-    document.removeEventListener('nimi:ready', listener);
-    document.removeEventListener('nimi:state-change', listener);
-  };
-}
-
-function isConnected() {
-  return getNimiShell()?.snapshot.runtime.status === 'connected';
-}
-
 export function ModelSettings({ language }: { language: 'en' | 'zh' }) {
-  const connected = useSyncExternalStore(subscribe, isConnected);
-  useEffect(() => {
-    if (connected) getNimiShell()?.openModelDrawer('main');
-  }, [connected]);
-
-  if (!connected) return null;
   return (
     <main className="nimi-settings">
-      <h1>{language === 'zh' ? '对话与语音' : 'Chat and voice'}</h1>
+      <h1>Nimi Center</h1>
       <p>
         {language === 'zh'
-          ? '点窗口边缘的 Nimi 按钮，选择代码生成、语音输入和朗读模型。'
-          : 'Use the Nimi button at the edge of this window to choose models for coding, dictation and read-aloud.'}
+          ? '通过窗口侧边的 Nimi 按钮管理账号和模型。关闭此窗口即可返回工作区。'
+          : 'Use the Nimi button at the edge of this window to manage your account and models. Close this window to return to the workspace.'}
       </p>
       <p>
         {language === 'zh'
-          ? '关闭窗口回到工作区。已有对话会保留原来的选择，直到你采用最新配置。'
-          : 'Close this window to return to your workspace. Existing conversations keep their model until you adopt the change.'}
+          ? '已有对话会保留原来的模型。要使用新模型，请在工作区的模型设置中选择「采用最新配置版本」。'
+          : 'Existing conversations keep their model. Choose “Adopt updated configuration” in the workspace model settings to switch.'}
       </p>
     </main>
   );

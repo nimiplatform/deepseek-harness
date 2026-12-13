@@ -76,23 +76,16 @@ export interface DesktopChannelBridge {
 /** Reactive connection posture of the Nimi Desktop Host bridge. */
 export type NimiDesktopConnectionStatus = 'connecting' | 'signed-out' | 'unavailable' | 'ready'
 
-/** Non-authorizing account display metadata projected from the protected session. */
-export interface NimiDesktopAccount {
-  readonly displayName?: string
-  readonly handle?: string
-  readonly userId?: string
-}
-
 /** Reactive Nimi session & Runtime state published by Electron main to the renderer. */
 export interface NimiDesktopState {
   readonly status: NimiDesktopConnectionStatus
   readonly appId: 'ai.nimi.dsh'
-  readonly account?: NimiDesktopAccount
   readonly errorCode?: string
 }
 
 /** Nimi Home navigation targets opened via canonical Desktop Open intents. */
-export type NimiDesktopHomeSection = 'account' | 'apps' | 'ai-models' | 'integrations'
+export type NimiDesktopHomeSection = 'account' | 'apps' | 'integrations'
+export type NimiDesktopSettingsTarget = 'account' | 'main' | 'transcribe' | 'speech'
 
 /** One granted integration operation exposed in the Settings Integrations view. */
 export interface NimiDesktopIntegrationOperationView {
@@ -123,123 +116,17 @@ export interface NimiDesktopHomeChatImportResult {
   readonly deduplicated: boolean
 }
 
-/** Slot-scoped AIConfig record summary returned by `aiConfig.get()`. */
-export interface NimiDesktopAiConfigRecord {
-  readonly slotId: string
-  readonly revision: string
-}
-
-/** Portable cloud model target inside Wave D1 AIConfig intents and options. */
-export interface NimiDesktopAiConfigCloudTarget {
-  readonly provider: string
-  readonly modelId: string
-  readonly wireDialect?: string
-  readonly targetSource: 'catalog' | 'discovered' | 'direct'
-  readonly providerBindingId?: string
-}
-
-/** Portable capability intent projected from `aiConfig.get()`. */
-export interface NimiDesktopAiConfigIntent {
-  readonly capabilityContract: string
-  readonly requiredFeatures: readonly string[]
-  readonly defaults?: Record<string, unknown>
-  readonly route:
-    | { readonly oneofKind: 'local'; readonly local: { readonly loadoutRef?: string } }
-    | {
-      readonly oneofKind: 'cloud'
-      readonly cloud: {
-        readonly connectorRef: string
-        readonly target: NimiDesktopAiConfigCloudTarget
-      }
-    }
-    | { readonly oneofKind: undefined }
-}
-
-/** Effective selection projection returned by `aiConfig.get()`. */
-export interface NimiDesktopAiConfigEffectiveSelection {
-  readonly capabilityContract: string
-  readonly state: 'ready' | 'missing' | 'blocked' | 'unavailable'
-  readonly localLoadoutRevision?: string
-  readonly resource:
-    | { readonly oneofKind: 'local'; readonly local: { readonly loadoutRef: string; readonly label: string } }
-    | { readonly oneofKind: 'cloud'; readonly cloud: { readonly connector: { readonly connectorRef: string; readonly label: string }; readonly target: { readonly label: string; readonly target: NimiDesktopAiConfigCloudTarget } } }
-    | null
-  readonly reasons: readonly string[]
-}
-
-/** Snapshot returned by `aiConfig.get()`. */
-export interface NimiDesktopAiConfigSnapshot {
-  readonly record?: NimiDesktopAiConfigRecord
-  readonly records?: readonly NimiDesktopAiConfigRecord[]
-  readonly config: { readonly capabilities?: readonly NimiDesktopAiConfigIntent[] } | null
-  readonly revision: string
-  readonly effectiveSelections: readonly NimiDesktopAiConfigEffectiveSelection[]
-}
-
-/** Query accepted by `aiConfig.get()`. */
-export interface NimiDesktopAiConfigQuery {
-  readonly slotId?: string
-  readonly includeRecords?: boolean
-}
-
-/** Query accepted by `aiConfig.listOptions()`. */
-export type NimiDesktopAiConfigOptionsQuery =
-  | { readonly kind: 'local-loadouts'; readonly capabilityContract: string; readonly search?: string }
-  | { readonly kind: 'cloud-connectors'; readonly capabilityContract: string; readonly search?: string }
-  | { readonly kind: 'cloud-targets'; readonly capabilityContract: string; readonly connectorRef: string; readonly search?: string }
-  | { readonly kind: 'preset-voices'; readonly slotId?: string }
-
-/** Local loadout option returned by `aiConfig.listOptions()`. */
-export interface NimiDesktopAiConfigLocalLoadoutOption {
-  readonly loadoutRef: string
-  readonly label: string
-  readonly capabilityContract: string
-  readonly state: 'ready' | 'blocked'
-  readonly reasons: readonly string[]
-}
-
-/** Cloud connector option returned by `aiConfig.listOptions()`. */
-export interface NimiDesktopAiConfigCloudConnectorOption {
-  readonly connectorRef: string
-  readonly label: string
-  readonly provider: string
-  readonly state: 'ready' | 'blocked'
-  readonly reasons: readonly string[]
-}
-
-/** Cloud target option returned by `aiConfig.listOptions()`. */
-export interface NimiDesktopAiConfigCloudTargetOption {
-  readonly connectorRef: string
-  readonly label: string
-  readonly capabilityContract: string
-  readonly target: NimiDesktopAiConfigCloudTarget
-  readonly state: 'ready' | 'blocked'
-  readonly reasons: readonly string[]
-}
-
-/** Option list result returned by `aiConfig.listOptions()`. */
-export type NimiDesktopAiConfigOptionsResult =
-  | { readonly kind: 'local-loadouts'; readonly options: readonly NimiDesktopAiConfigLocalLoadoutOption[]; readonly truncated: boolean }
-  | { readonly kind: 'cloud-connectors'; readonly options: readonly NimiDesktopAiConfigCloudConnectorOption[]; readonly truncated: boolean }
-  | { readonly kind: 'cloud-targets'; readonly options: readonly NimiDesktopAiConfigCloudTargetOption[]; readonly truncated: boolean }
-  | { readonly kind: 'preset-voices'; readonly options: readonly { readonly voiceId: string; readonly name: string }[]; readonly truncated: boolean }
-
 /** Typed preload bridge exposed at `window.dshDesktop.nimi` in Nimi-managed Desktop. */
 export interface NimiDesktopBridge {
   getState(): Promise<NimiDesktopState>
   subscribeState(listener: (state: NimiDesktopState) => void): () => void
   recheckSession(): Promise<NimiDesktopState>
   openHome(section?: NimiDesktopHomeSection): Promise<void>
-  openSettings(): Promise<void>
+  openSettings(target: NimiDesktopSettingsTarget): Promise<void>
   adoptLatestRevision?(slotId?: string): Promise<void>
-  readonly aiConfig: {
-    get(query?: NimiDesktopAiConfigQuery): Promise<NimiDesktopAiConfigSnapshot>
-    listOptions(query: NimiDesktopAiConfigOptionsQuery): Promise<NimiDesktopAiConfigOptionsResult>
-  }
   readonly integrations: {
     listCatalog(): Promise<readonly NimiDesktopIntegrationTargetView[]>
   }
   importHomeChat(sourceJson: string): Promise<NimiDesktopHomeChatImportResult>
   subscribeOpenSession?(listener: (sessionId: string) => void): () => void
-  subscribeOpenSettings?(listener: (section?: string) => void): () => void
 }

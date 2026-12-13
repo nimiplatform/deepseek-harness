@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
+import type { NimiDesktopSettingsTarget } from '../types.ts'
 import css from './NimiSection.module.css'
 
 export interface NimiModelsSectionInjected {
-  openNimiSettings(): Promise<void>
+  openNimiSettings(target: Exclude<NimiDesktopSettingsTarget, 'account'>): Promise<void>
   adoptLatestRevision?(slotId?: string): Promise<void>
 }
 
@@ -18,11 +19,11 @@ export function NimiModelsSection({ t, openNimiSettings, adoptLatestRevision }: 
   const [error, setError] = useState<string | null>(null)
   const [adopted, setAdopted] = useState(false)
 
-  async function open() {
+  async function open(target: Exclude<NimiDesktopSettingsTarget, 'account'>) {
     setError(null)
     setAdopted(false)
     try {
-      await openNimiSettings()
+      await openNimiSettings(target)
     } catch {
       setError(t('nimi.settingsError'))
     }
@@ -45,7 +46,9 @@ export function NimiModelsSection({ t, openNimiSettings, adoptLatestRevision }: 
       <h3 className={css.title}>{t('nimi.models.title')}</h3>
       <p className={css.description}>{t('nimi.models.description')}</p>
       <div className={css.actions}>
-        <Button size="sm" variant="primary" onClick={() => { void open() }}>{t('nimi.open')}</Button>
+        <Button size="sm" variant="primary" onClick={() => { void open('main') }}>{t('nimi.open')}</Button>
+        <Button size="sm" variant="outline" onClick={() => { void open('transcribe') }}>{t('nimi.models.transcribe')}</Button>
+        <Button size="sm" variant="outline" onClick={() => { void open('speech') }}>{t('nimi.models.speech')}</Button>
         {adoptLatestRevision && (
           <Button size="sm" variant="outline" onClick={() => { void adopt() }}>
             {t('nimi.models.adoptRevision')}

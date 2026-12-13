@@ -5,10 +5,10 @@ Use Nimi DSH to work on code and files with an AI assistant. Choose a folder on 
 ## Start on your desktop
 
 1. Sign in to Nimi Home on a Windows x64 or Apple silicon Mac. Set up a local text model or cloud connection in Home.
-2. Open Nimi DSH, add a workspace folder, and start a session. In the message composer, select a local, cloud, or saved model configuration.
+2. Open Nimi DSH, add a workspace folder, and start a session. In **Settings → Models**, choose **Chat model** to open Nimi Center in a separate window.
 3. Send a request. Review changes and tool approvals in the conversation. Nimi Home Activity also shows tasks that need attention.
 
-Choose **Settings → Models → Open Nimi settings**. The model drawer opens in a separate window. Use the Nimi button at its edge to reopen it. If a model changes during a conversation, choose **Adopt updated configuration** before sending another message. Reasoning options depend on the model.
+Choose **Dictation** or **Read aloud** to set up each voice feature in Nimi Center. Close the window to return to your workspace. If a model changes during a conversation, choose **Adopt updated configuration** before sending another message. Reasoning options depend on the model.
 
 ## Continue in a browser
 

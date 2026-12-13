@@ -292,16 +292,16 @@ describe('NimiModelAdapter', () => {
       provider: 'nimi',
       model: 'configured',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
-    }))).rejects.toThrow('edge of the window')
+    }))).rejects.toThrow('Nimi Center')
 
     // Rejects any non-`nimi` virtual provider instead of writing ad-hoc slots behind the shell
-    await expect(adapter.commitModelSelection('nimi-cloud.c-dash', 'qwen3.7-max')).rejects.toThrow('Nimi button')
-    await expect(adapter.commitModelSelection('nimi-local', 'local')).rejects.toThrow('Nimi button')
+    await expect(adapter.commitModelSelection('nimi-cloud.c-dash', 'qwen3.7-max')).rejects.toThrow('Nimi Center')
+    await expect(adapter.commitModelSelection('nimi-local', 'local')).rejects.toThrow('Nimi Center')
     await expect(collect(adapter.stream({
       provider: 'nimi-cloud.c-dash',
       model: 'qwen3.7-max',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hi.' }] }],
-    }))).rejects.toThrow('Nimi button')
+    }))).rejects.toThrow('Nimi Center')
 
     // Once `main` is configured via shell/Home, list/commit/resolve/stream bind cleanly to `config.main`
     mainReady = true

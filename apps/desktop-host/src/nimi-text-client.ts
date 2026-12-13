@@ -109,7 +109,6 @@ export async function transcribeNimiAudio(
     readonly language?: string
     readonly prompt?: string
     readonly timestamps?: boolean
-    readonly slotId?: string
   },
   signal?: AbortSignal,
 ): Promise<NimiAudioTranscriptionResult> {
@@ -120,7 +119,6 @@ export async function transcribeNimiAudio(
     ...(input.language ? { language: input.language } : {}),
     ...(input.prompt ? { prompt: input.prompt } : {}),
     ...(input.timestamps === undefined ? {} : { timestamps: input.timestamps }),
-    ...(input.slotId ? { slotId: input.slotId } : {}),
   }, signal)
   if (reply.error) {
     throw LlmError.fromFailure(nimiFailure(reply.error, 'NIMI_AUDIO_TRANSCRIBE_FAILED'))
@@ -150,7 +148,7 @@ type HostRequest =
   | { operation: 'model-info'; slotId?: string }
   | { operation: 'model-list' }
   | { operation: 'upload-image'; mimeType: string; data: string }
-  | { operation: 'transcribe-audio'; mimeType: string; data: string; language?: string; prompt?: string; timestamps?: boolean; slotId?: string }
+  | { operation: 'transcribe-audio'; mimeType: string; data: string; language?: string; prompt?: string; timestamps?: boolean }
 
 async function callHost(request: HostRequest, signal?: AbortSignal): Promise<Reply> {
   signal?.throwIfAborted()

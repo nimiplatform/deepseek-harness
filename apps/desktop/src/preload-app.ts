@@ -9,11 +9,6 @@ import {
   SCHEME,
   type DesktopUpdatePresentation,
   type DshDesktopProductApi,
-  type NimiDesktopAccount,
-  type NimiDesktopAiConfigOptionsQuery,
-  type NimiDesktopAiConfigOptionsResult,
-  type NimiDesktopAiConfigQuery,
-  type NimiDesktopAiConfigSnapshot,
   type NimiDesktopBridge,
   type NimiDesktopHomeChatImportResult,
   type NimiDesktopHomeSection,
@@ -50,74 +45,20 @@ function createUpdateBridge(): NonNullable<DshDesktopProductApi['updates']> {
   }
 }
 
-async function readLocalAppAccount(): Promise<NimiDesktopAccount | undefined> {
-  try {
-    const response = await ipcRenderer.invoke('nimi:runtime:invoke', {
-      command: 'nimi.shell.localApp.sessionStatus',
-      payload: {},
-    }) as {
-      ok?: boolean
-      value?: { currentUser?: { state?: string; value?: { displayName?: string; handle?: string } | null } }
-    } | undefined
-    const user = response?.ok === true && response.value?.currentUser?.state === 'ready'
-      ? response.value.currentUser.value
-      : undefined
-    if (!user) return undefined
-    const displayName = typeof user.displayName === 'string' && user.displayName.trim() ? user.displayName.trim() : undefined
-    const handle = typeof user.handle === 'string' && user.handle.trim() ? user.handle.trim() : undefined
-    if (!displayName && !handle) return undefined
-    return { ...(displayName ? { displayName } : {}), ...(handle ? { handle } : {}) }
-  } catch {
-    return undefined
-  }
-}
-
-async function enrichNimiState(state: NimiDesktopState): Promise<NimiDesktopState> {
-  if (!state || state.status !== 'ready' || state.account !== undefined) return state
-  const account = await readLocalAppAccount()
-  return account ? { ...state, account } : state
-}
-
 function createNimiBridge(): NimiDesktopBridge {
   const stopBootGate = installNimiPrebootGate()
   return {
-    getState: async () => {
-      const state = await ipcRenderer.invoke(DESKTOP_IPC.nimiStateGet) as NimiDesktopState
-      return enrichNimiState(state)
-    },
+    getState: () => ipcRenderer.invoke(DESKTOP_IPC.nimiStateGet) as Promise<NimiDesktopState>,
     subscribeState(listener) {
-      // An account lookup started before sign-out must not reopen the workspace.
-      let revision = 0
-      const handle = (_event: Electron.IpcRendererEvent, state: NimiDesktopState): void => {
-        const current = ++revision
-        if (state.status === 'ready' && state.account === undefined) {
-          void enrichNimiState(state).then((next) => {
-            if (current === revision) listener(next)
-          })
-        } else {
-          listener(state)
-        }
-      }
+      const handle = (_event: Electron.IpcRendererEvent, state: NimiDesktopState) => listener(state)
       ipcRenderer.on(DESKTOP_IPC.nimiStateChanged, handle)
       stopBootGate()
-      return () => {
-        revision++
-        ipcRenderer.off(DESKTOP_IPC.nimiStateChanged, handle)
-      }
+      return () => { ipcRenderer.off(DESKTOP_IPC.nimiStateChanged, handle) }
     },
-    recheckSession: async () => {
-      const state = await ipcRenderer.invoke(DESKTOP_IPC.nimiRecheck) as NimiDesktopState
-      return enrichNimiState(state)
-    },
+    recheckSession: () => ipcRenderer.invoke(DESKTOP_IPC.nimiRecheck) as Promise<NimiDesktopState>,
     openHome: (section?: NimiDesktopHomeSection) => ipcRenderer.invoke(DESKTOP_IPC.nimiOpenHome, section) as Promise<void>,
-    openSettings: () => ipcRenderer.invoke(DESKTOP_IPC.nimiSettings) as Promise<void>,
-    adoptLatestRevision: (configRef?: string) => ipcRenderer.invoke(DESKTOP_IPC.nimiAdoptRevision, configRef) as Promise<void>,
-    aiConfig: {
-      get: (query?: NimiDesktopAiConfigQuery) =>
-        ipcRenderer.invoke(DESKTOP_IPC.nimiAiConfigGet, query) as Promise<NimiDesktopAiConfigSnapshot>,
-      listOptions: (query: NimiDesktopAiConfigOptionsQuery) =>
-        ipcRenderer.invoke(DESKTOP_IPC.nimiAiConfigListOptions, query) as Promise<NimiDesktopAiConfigOptionsResult>,
-    },
+    openSettings: target => ipcRenderer.invoke(DESKTOP_IPC.nimiSettings, target) as Promise<void>,
+    adoptLatestRevision: slotId => ipcRenderer.invoke(DESKTOP_IPC.nimiAdoptRevision, slotId) as Promise<void>,
     integrations: {
       listCatalog: () => ipcRenderer.invoke(DESKTOP_IPC.nimiIntegrationsList) as Promise<readonly NimiDesktopIntegrationTargetView[]>,
     },
@@ -130,13 +71,6 @@ function createNimiBridge(): NimiDesktopBridge {
       ipcRenderer.on(DESKTOP_IPC.nimiOpenSession, handle)
       return () => { ipcRenderer.off(DESKTOP_IPC.nimiOpenSession, handle) }
     },
-    subscribeOpenSettings(listener) {
-      const handle = (_event: Electron.IpcRendererEvent, section?: string): void => {
-        listener(typeof section === 'string' && section.length > 0 ? section : undefined)
-      }
-      ipcRenderer.on(DESKTOP_IPC.nimiOpenSettings, handle)
-      return () => { ipcRenderer.off(DESKTOP_IPC.nimiOpenSettings, handle) }
-    },
   }
 }
 
@@ -146,13 +80,33 @@ function createNimiBridge(): NimiDesktopBridge {
  */
 function installNimiPrebootGate(): () => void {
   const GATE_ID = 'dsh-nimi-preboot-gate'
+  const isolated = new Set<Element>()
+  const isolateWorkspace = (): void => {
+    for (const child of Array.from(document.body.children)) {
+      if (child.id === GATE_ID || child.hasAttribute('inert')) continue
+      child.setAttribute('inert', '')
+      isolated.add(child)
+    }
+  }
+  const observer = new MutationObserver(isolateWorkspace)
   const removeGate = (): void => {
+    observer.disconnect()
     document.getElementById(GATE_ID)?.remove()
+    for (const child of isolated) child.removeAttribute('inert')
+    isolated.clear()
   }
   const renderGate = (state: NimiDesktopState): void => {
     if (!document.body) return
-    if (state.status !== 'signed-out' && state.status !== 'unavailable') {
+    if (state.status === 'ready') {
       removeGate()
+      return
+    }
+    if (state.status === 'connecting') {
+      const gate = document.getElementById(GATE_ID)
+      if (gate) {
+        gate.setAttribute('aria-busy', 'true')
+        for (const button of gate.querySelectorAll('button')) button.disabled = true
+      }
       return
     }
     const isZh = (document.documentElement?.lang || navigator.language || '').toLowerCase().startsWith('zh')
@@ -164,7 +118,10 @@ function installNimiPrebootGate(): () => void {
       host.setAttribute('role', 'dialog')
       host.setAttribute('aria-modal', 'true')
       document.body.append(host)
+      isolateWorkspace()
+      observer.observe(document.body, { childList: true })
     }
+    host.removeAttribute('aria-busy')
     host.style.cssText = [
       'position:fixed', 'inset:0', 'z-index:99999', 'display:flex', 'align-items:center', 'justify-content:center',
       'padding:24px', `background:${dark ? '#111215' : '#f8f9fb'}`, `color:${dark ? '#f3f4f6' : '#111827'}`,
@@ -223,6 +180,7 @@ function installNimiPrebootGate(): () => void {
     actions.append(openBtn, recheckBtn)
     card.append(actions)
     host.replaceChildren(card)
+    openBtn.focus()
   }
 
   const pending = new AbortController()

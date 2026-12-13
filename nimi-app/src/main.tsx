@@ -7,6 +7,16 @@ import {
 import { ModelSettings } from './shell/model-settings.js';
 import './styles.css';
 
+type SettingsTarget = 'account' | 'main' | 'transcribe' | 'speech';
+declare global {
+  interface Window {
+    dshNimiSettings: {
+      subscribe(receive: (target: SettingsTarget) => void): () => void;
+      slotChanged(): Promise<void>;
+    };
+  }
+}
+
 function resolveDesktopShellBootstrap(): NimiShellBootstrap {
   const projected =
     typeof __NIMI_APP_SHELL_BOOTSTRAP__ !== 'undefined' ? __NIMI_APP_SHELL_BOOTSTRAP__ : undefined;
@@ -37,14 +47,29 @@ function renderSettings() {
   root.render(<ModelSettings language={language} />);
 }
 
+const shell = getNimiShell()!;
+const unsubscribe = window.dshNimiSettings.subscribe((target) => {
+  shell.openCenter(target === 'account' ? { section: 'account' } : { section: 'models', slotId: target });
+});
+const refreshModels = () => {
+  void window.dshNimiSettings.slotChanged().catch((error) => console.error('Could not refresh workspace models', error));
+};
+shell.addEventListener('nimi:slot-change', refreshModels);
 window.addEventListener('languagechange', renderSettings);
-window.addEventListener('pagehide', () => getNimiShell()?.session?.dispose(), { once: true });
+
+function disposeSettings() {
+  unsubscribe();
+  shell.removeEventListener('nimi:slot-change', refreshModels);
+  window.removeEventListener('languagechange', renderSettings);
+  shell.session?.dispose();
+}
+window.addEventListener('pagehide', disposeSettings, { once: true });
 renderSettings();
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    window.removeEventListener('languagechange', renderSettings);
-    getNimiShell()?.session?.dispose();
+    window.removeEventListener('pagehide', disposeSettings);
+    disposeSettings();
     root.unmount();
   });
 }

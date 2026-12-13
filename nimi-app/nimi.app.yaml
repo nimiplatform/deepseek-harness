@@ -29,10 +29,12 @@ ai_slots:
     capability_contract: audio.transcribe
     label: Speech Transcription Model
     description: Transcribe voice input into prompts inside desktop sessions.
+    required: false
   - slot_id: speech
     capability_contract: audio.synthesize
     label: Speech Synthesis Model
     description: Read assistant replies aloud using preset voices.
+    required: false
 remote_access:
   mode: pc-app-tunnel
   routes:

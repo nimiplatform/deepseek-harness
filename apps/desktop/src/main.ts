@@ -4,7 +4,6 @@ import { createNimiModelCatalog } from './nimi-text.ts'
 import {
   installNimiActivityOpenHandler,
   parseNimiHomeChatExport,
-  projectAiConfigSnapshotForUi,
   projectIntegrationCatalogForUi,
 } from './nimi-ecosystem.ts'
 import { createNimiDshTunnelServer, NIMI_DSH_TUNNEL_ROUTES, type NimiDshTunnelServer } from './nimi-tunnel.ts'
@@ -52,7 +51,7 @@ import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopBackendController } from './backend-controller.ts'
-import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState, type NimiDesktopHomeChatImportResult, type NimiDesktopHomeSection, type NimiDesktopState } from './ipc.ts'
+import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState, type NimiDesktopHomeChatImportResult, type NimiDesktopHomeSection, type NimiDesktopSettingsTarget, type NimiDesktopState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
 import { desktopUpdateReadyConfirmation, formatDesktopMessage, resolveDesktopLocale, resolveDesktopStartupLocale } from './locale.ts'
 import type { DesktopMessages } from './locale.ts'
@@ -514,24 +513,32 @@ async function main(): Promise<void> {
   })
   const nimi = nimiKit?.registerNimiElectronAppBridge({
     ...(nimiChrome ? { chromeHost: nimiChrome } : {}),
-    appId: 'ai.nimi.dsh', allowedRendererUrls: [`${SCHEME}://app/`, nimiSettingsUrl], ipcMain,
+    appId: 'ai.nimi.dsh', allowedRendererUrls: [nimiSettingsUrl], ipcMain,
     assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
     onSessionInvalidated: () => { onNimiInvalidated() },
     onSessionReady: (services) => { onNimiReady(services) },
   })
   let nimiSettingsWindow: BrowserWindow | undefined
+  let settingsLoaded: Promise<void>
   const retireNimiSettings = (): void => {
     const window = nimiSettingsWindow
     nimiSettingsWindow = undefined
     if (window && !window.isDestroyed()) window.destroy()
   }
-  const openNimiSettings = async (): Promise<void> => {
+  const deliverNimiTarget = async (window: BrowserWindow, target: NimiDesktopSettingsTarget): Promise<void> => {
+    await settingsLoaded
+    if (window !== nimiSettingsWindow || window.isDestroyed() || window.webContents.getURL() !== nimiSettingsUrl) {
+      throw new Error('Nimi settings closed before opening the selected page.')
+    }
+    window.webContents.send(DESKTOP_IPC.nimiCenterTarget, target)
+  }
+  const openNimiSettings = async (target: NimiDesktopSettingsTarget): Promise<void> => {
     if (!nimiChrome || quitting) throw new Error('Nimi settings are unavailable.')
     if (nimiSettingsWindow && !nimiSettingsWindow.isDestroyed()) {
       if (nimiSettingsWindow.isMinimized()) nimiSettingsWindow.restore()
       nimiSettingsWindow.show()
       nimiSettingsWindow.focus()
-      return
+      return deliverNimiTarget(nimiSettingsWindow, target)
     }
     const window = new BrowserWindow({
       width: 920, height: 780, minWidth: 520, minHeight: 600,
@@ -551,7 +558,10 @@ async function main(): Promise<void> {
       // The user can dismiss settings into another app, without a workspace focus event.
       if (!quitting) backend.host?.refreshNimiModels()
     })
-    try { await window.loadURL(nimiSettingsUrl) }
+    try {
+      settingsLoaded = window.loadURL(nimiSettingsUrl)
+      await deliverNimiTarget(window, target)
+    }
     catch (error) {
       if (!window.isDestroyed()) window.destroy()
       throw error
@@ -576,11 +586,9 @@ async function main(): Promise<void> {
     if (!nimiKit) return
     const intent = section === 'account'
       ? { kind: 'open-settings' as const, section: 'profile' as const }
-      : section === 'ai-models'
-        ? { kind: 'open-apps' as const, appId: 'ai.nimi.dsh', section: 'ai-models' as const }
-        : section === 'integrations'
-          ? { kind: 'open-integrations' as const }
-          : { kind: 'open-apps' as const, appId: 'ai.nimi.dsh' }
+      : section === 'integrations'
+        ? { kind: 'open-integrations' as const }
+        : { kind: 'open-apps' as const, appId: 'ai.nimi.dsh' }
     const result = await nimiKit.openElectronDesktopIntent({
       host: { capabilitySetRef: NIMI_LOCAL_APP_STANDARD_SHELL_CAPABILITY_SET_ID },
       appId: 'ai.nimi.dsh',
@@ -592,9 +600,21 @@ async function main(): Promise<void> {
     }
   }
   if (nimi) {
-    ipcMain.handle(DESKTOP_IPC.nimiSettings, async (event) => {
+    ipcMain.handle(DESKTOP_IPC.nimiSettings, async (event, target: unknown) => {
       assertProductSender(event)
-      await openNimiSettings()
+      if (target !== 'account' && target !== 'main' && target !== 'transcribe' && target !== 'speech') {
+        throw new Error('Invalid Nimi settings target.')
+      }
+      await openNimiSettings(target)
+    })
+    ipcMain.handle(DESKTOP_IPC.nimiSlotChanged, (event) => {
+      assertDesktopSender(event, ['nimi'])
+      if (!nimiSettingsWindow || nimiSettingsWindow.isDestroyed()
+        || event.sender !== nimiSettingsWindow.webContents || event.senderFrame !== event.sender.mainFrame
+        || event.senderFrame.url !== nimiSettingsUrl) {
+        throw new Error('dsh desktop: rejected IPC from an unowned renderer')
+      }
+      backend.host?.refreshNimiModels()
     })
     ipcMain.handle(DESKTOP_IPC.nimiStateGet, (event) => {
       assertProductSender(event)
@@ -602,37 +622,15 @@ async function main(): Promise<void> {
     })
     ipcMain.handle(DESKTOP_IPC.nimiOpenHome, async (event, section: unknown) => {
       assertProductSender(event)
-      const validSection = section === undefined || section === 'account' || section === 'apps'
-        || section === 'ai-models' || section === 'integrations'
-        ? section
-        : undefined
-      await openNimiHomeIntent(validSection)
+      if (section !== undefined && section !== 'account' && section !== 'apps' && section !== 'integrations') {
+        throw new Error('Invalid Nimi Home destination.')
+      }
+      await openNimiHomeIntent(section)
     })
     ipcMain.handle(DESKTOP_IPC.nimiAdoptRevision, (event, slotId: unknown) => {
       assertProductSender(event)
       requireNimiServices()
       return callActiveNimiWorker<void>('nimi.adoptModelRevision', { slotId }, nimiScopeAbort?.signal)
-    })
-    ipcMain.handle(DESKTOP_IPC.nimiAiConfigGet, async (event, query: unknown) => {
-      assertProductSender(event)
-      const services = requireNimiServices()
-      let normalized: Parameters<NimiElectronAppBusinessServices['aiConfig']['get']>[0]
-      if (typeof query === 'object' && query !== null && !Array.isArray(query)) {
-        const record = query as { slotId?: unknown; includeRecords?: unknown }
-        normalized = {
-          ...(typeof record.slotId === 'string' && record.slotId.trim() ? { slotId: record.slotId.trim() } : {}),
-          ...(typeof record.includeRecords === 'boolean' ? { includeRecords: record.includeRecords } : {}),
-        }
-      }
-      return projectAiConfigSnapshotForUi(await services.aiConfig.get(normalized))
-    })
-    ipcMain.handle(DESKTOP_IPC.nimiAiConfigListOptions, async (event, query: unknown) => {
-      assertProductSender(event)
-      const services = requireNimiServices()
-      if (typeof query !== 'object' || query === null || Array.isArray(query)) {
-        throw new Error('Invalid AI config options query.')
-      }
-      return services.aiConfig.listOptions(query as Parameters<NimiElectronAppBusinessServices['aiConfig']['listOptions']>[0])
     })
     ipcMain.handle(DESKTOP_IPC.nimiIntegrationsList, async (event) => {
       assertProductSender(event)
@@ -804,7 +802,7 @@ async function main(): Promise<void> {
     const next = { window, url, promise: Promise.resolve() }
     next.promise = window.loadURL(url).catch((error: unknown) => {
       if (quitting || shuttingDown || window.isDestroyed() || navigation !== next
-        || (error instanceof Error && 'code' in error && error.code === 'ERR_ABORTED')) return
+        || (!managedByNimi && error instanceof Error && 'code' in error && error.code === 'ERR_ABORTED')) return
       navigation = undefined
       throw error
     })
@@ -1561,14 +1559,7 @@ async function main(): Promise<void> {
     : []
   const applicationItems = (): MenuItemConstructorOptions[] => [
     ...(nimi ? [{ label: currentDesktopLocale().messages.nimiSettingsMenu, click: () => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        if (mainWindow.isMinimized()) mainWindow.restore()
-        mainWindow.show()
-        mainWindow.focus()
-        mainWindow.webContents.send(DESKTOP_IPC.nimiOpenSettings, 'models')
-        return
-      }
-      void openNimiSettings().catch(error => console.error('Nimi settings could not open', error))
+      void openNimiSettings('main').catch(error => console.error('Nimi settings could not open', error))
     } }] : []),
     // Windows has no system About panel; Electron's fallback is a plain
     // message box, so the shell shows its own dimmed dialog instead.
@@ -2078,12 +2069,14 @@ async function main(): Promise<void> {
           console.warn('Nimi DSH: local app tunnel unavailable', tunnelError)
         }
       }
-      publishNimiState({ status: 'ready', appId: 'ai.nimi.dsh' })
-      resolveNimiReadyGate()
       if (reloadWorkspace && mainWindow && !mainWindow.isDestroyed()) {
+        // Do not authorize the previous account's document during replacement.
         navigation = undefined
         await navigateMain(applicationUrl)
+        scopeAbort.signal.throwIfAborted()
       }
+      publishNimiState({ status: 'ready', appId: 'ai.nimi.dsh' })
+      resolveNimiReadyGate()
     } catch (error) {
       if (!scopeAbort.signal.aborted) {
         console.warn('Nimi DSH: session activation unavailable', error)
@@ -2120,16 +2113,16 @@ async function main(): Promise<void> {
     }
     ipcMain.handle(DESKTOP_IPC.nimiRecheck, async (event): Promise<NimiDesktopState> => {
       assertProductSender(event)
+      const generation = nimiLifecycleGeneration
       return enqueueNimiLifecycle(async () => {
-        if (quitting) return nimiState
+        if (quitting || generation !== nimiLifecycleGeneration || nimiState.status === 'ready') return nimiState
         publishNimiState({ status: 'connecting', appId: 'ai.nimi.dsh' })
         try {
           await nimi.prepareSession()
-          if (nimiState.status !== 'ready' || nimiServices !== nimi.services || backend.host === undefined) {
-            await activateNimiScope(nimi.services, enteredWorkspace)
-          }
+          if (quitting || generation !== nimiLifecycleGeneration) return nimiState
+          await activateNimiScope(nimi.services, enteredWorkspace)
         } catch (error) {
-          publishNimiState(classifyNimiSessionError(error))
+          if (generation === nimiLifecycleGeneration) publishNimiState(classifyNimiSessionError(error))
         }
         return nimiState
       })

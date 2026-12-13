@@ -4,7 +4,6 @@ import {
   installNimiActivityOpenHandler,
   NIMI_DSH_SESSION_PROVIDER_ID,
   parseNimiHomeChatExport,
-  projectAiConfigSnapshotForUi,
   projectIntegrationCatalogForUi,
   projectIntegrationCatalogForWorker,
   serveNimiEcosystem,
@@ -261,44 +260,5 @@ describe('Nimi ecosystem host bridge', () => {
 
     expect(() => parseNimiHomeChatExport('{"format":"other","messages":[]}')).toThrow('nimi.home-chat.v1')
     expect(() => parseNimiHomeChatExport('{"format":"nimi.home-chat.v1","messages":[]}')).toThrow('neither messages nor a draft')
-  })
-
-  it('projects Wave D1 cloud targets on aiConfig read', () => {
-    const rawSnapshot = {
-      revision: '7',
-      config: {
-        capabilities: [{
-          capabilityContract: 'text.generate',
-          requiredFeatures: [],
-          route: {
-            oneofKind: 'cloud' as const,
-            cloud: {
-              connectorRef: 'conn-1',
-              target: {
-                provider: 'openai',
-                modelId: 'gpt-6-luna',
-                targetSource: 'catalog' as const,
-              },
-            },
-          },
-        }],
-      },
-    }
-    const projected = projectAiConfigSnapshotForUi(rawSnapshot)
-    expect(projected.config?.capabilities?.[0]).toEqual({
-      capabilityContract: 'text.generate',
-      requiredFeatures: [],
-      route: {
-        oneofKind: 'cloud',
-        cloud: {
-          connectorRef: 'conn-1',
-          target: {
-            provider: 'openai',
-            modelId: 'gpt-6-luna',
-            targetSource: 'catalog',
-          },
-        },
-      },
-    })
   })
 })

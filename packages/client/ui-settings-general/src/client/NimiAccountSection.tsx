@@ -1,20 +1,12 @@
 import { useRef, useState } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
-import type {
-  NimiDesktopHomeChatImportResult,
-  NimiDesktopHomeSection,
-  NimiDesktopState,
-} from '../types.ts'
+import type { NimiDesktopHomeChatImportResult } from '../types.ts'
 import css from './NimiSection.module.css'
 
 export interface NimiAccountSectionInjected {
-  readonly hooks: {
-    readonly nimiState: SnapshotStore<NimiDesktopState>
-  }
-  openHome(section?: NimiDesktopHomeSection): Promise<void>
-  recheck(): Promise<NimiDesktopState>
+  openAccount(): Promise<void>
+  openPermissions(): Promise<void>
   importHomeChat?(sourceJson: string): Promise<NimiDesktopHomeChatImportResult>
   openSession?(sessionId: string): void
 }
@@ -24,18 +16,14 @@ export type NimiAccountSectionProps =
   & PropsLocale<'settings'>
   & InjectFace<NimiAccountSectionInjected>
 
-/** Native Nimi Account, Runtime posture, and Home Chat (`nimi.home-chat.v1`) handoff section. */
 export function NimiAccountSection({
-  useNimiState,
-  openHome,
-  recheck,
+  openAccount,
+  openPermissions,
   importHomeChat,
   openSession,
   close,
   t,
 }: NimiAccountSectionProps) {
-  const state = useNimiState(s => s)
-  const [rechecking, setRechecking] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [importJson, setImportJson] = useState('')
   const [importing, setImporting] = useState(false)
@@ -43,36 +31,10 @@ export function NimiAccountSection({
   const [importError, setImportError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const tone = state.status === 'ready'
-    ? 'ready'
-    : state.status === 'connecting'
-      ? 'warning'
-      : 'error'
-
-  const statusText = state.status === 'ready'
-    ? t('nimi.status.ready')
-    : state.status === 'connecting'
-      ? t('nimi.status.connecting')
-      : state.status === 'signed-out'
-        ? t('nimi.status.signedOut')
-        : t('nimi.status.unavailable')
-
-  const handleRecheck = async (): Promise<void> => {
-    setRechecking(true)
+  const navigate = async (open: () => Promise<void>): Promise<void> => {
     setActionError(null)
     try {
-      await recheck()
-    } catch {
-      setActionError(t('nimi.action.recheckError'))
-    } finally {
-      setRechecking(false)
-    }
-  }
-
-  const handleOpenHome = async (section: NimiDesktopHomeSection): Promise<void> => {
-    setActionError(null)
-    try {
-      await openHome(section)
+      await open()
     } catch {
       setActionError(t('nimi.settingsError'))
     }
@@ -100,34 +62,15 @@ export function NimiAccountSection({
 
   return (
     <div className={css.stack}>
-      <section className={css.card}>
-        <div className={css.headerRow}>
-          <div className={css.headerCopy}>
-            <h3 className={css.title}>
-              {state.account?.displayName ?? t('nimi.nav.account')}
-              {state.account?.handle ? ` (@${state.account.handle.replace(/^@/u, '')})` : ''}
-            </h3>
-            <p className={css.description}>{t('nimi.account.description')}</p>
-          </div>
-          <span className={css.pill} data-tone={tone}>{statusText}</span>
-        </div>
-
-        {actionError && (
-          <div className={css.notice} data-tone="error" role="alert">{actionError}</div>
-        )}
-
-        <div className={css.actions}>
-          <Button variant="primary" size="sm" onClick={() => { void handleOpenHome('account') }}>
-            {t('nimi.action.openHomeAccount')}
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => { void handleOpenHome('apps') }}>
-            {t('nimi.action.openHomePermissions')}
-          </Button>
-          <Button variant="outline" size="sm" disabled={rechecking} onClick={() => { void handleRecheck() }}>
-            {rechecking ? t('nimi.status.connecting') : t('nimi.action.recheck')}
-          </Button>
-        </div>
-      </section>
+      <div className={css.actions}>
+        <Button variant="primary" size="sm" onClick={() => { void navigate(openAccount) }}>
+          {t('nimi.action.openAccount')}
+        </Button>
+        <Button variant="outline" size="sm" onClick={() => { void navigate(openPermissions) }}>
+          {t('nimi.action.openHomePermissions')}
+        </Button>
+      </div>
+      {actionError && <div className={css.notice} data-tone="error" role="alert">{actionError}</div>}
 
       {importHomeChat && (
         <section className={css.card}>

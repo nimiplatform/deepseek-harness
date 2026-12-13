@@ -50,7 +50,10 @@ function followRoute(scope: Context, capability: 'audio.transcribe' | 'audio.syn
   let active: { location: SpeechLocation; dispose: () => Promise<void> } | undefined
   const refresh = async (): Promise<void> => {
     const current = ++revision
-    const location = await nimiSpeechLocation(capability).catch(() => null)
+    const location = await nimiSpeechLocation(capability).catch((error: unknown) => {
+      if (current === revision) console.error('Nimi speech configuration unavailable', capability, error)
+      return null
+    })
     if (current !== revision || active?.location === location) return
     const old = active
     active = undefined

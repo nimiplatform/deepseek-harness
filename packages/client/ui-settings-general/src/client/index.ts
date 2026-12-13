@@ -175,9 +175,8 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       label: () => t('nimi.nav.account'),
       inject: (): NimiAccountSectionInjected => ({
-        hooks: { nimiState: nimiSource.store },
-        openHome: section => nimi.openHome(section),
-        recheck: () => nimiSource.recheck(),
+        openAccount: () => nimi.openSettings('account'),
+        openPermissions: () => nimi.openHome('apps'),
         importHomeChat: sourceJson => nimi.importHomeChat(sourceJson),
         openSession,
       }),
@@ -189,7 +188,7 @@ export function apply(ctx: ClientContext): void {
       locale: NS,
       label: () => t('nimi.nav.models'),
       inject: (): NimiModelsSectionInjected => ({
-        openNimiSettings: () => nimi.openSettings(),
+        openNimiSettings: target => nimi.openSettings(target),
         ...(nimi.adoptLatestRevision ? { adoptLatestRevision: nimi.adoptLatestRevision } : {}),
       }),
     }, NimiModelsSection))
@@ -344,11 +343,6 @@ export function apply(ctx: ClientContext): void {
         },
       })
 
-      const disposeNimiOpenSettings = nimi && typeof nimi.subscribeOpenSettings === 'function'
-        ? nimi.subscribeOpenSettings((section) => {
-          shellInstance.actions.openSection(section ?? 'models')
-        })
-        : undefined
       const disposeSlot = ctx.slots.register({
         name: 'sidebar.settings',
         locale: NS,
@@ -365,7 +359,7 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeNimiOpenSettings?.(); disposeCommand(); disposeSlot() }
+      return () => { disposeCommand(); disposeSlot() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

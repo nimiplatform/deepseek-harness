@@ -86,6 +86,7 @@ function WebCompanionShell() {
   useEffect(() => {
     window.localStorage.setItem('nimi-dsh-remote-theme', theme);
     document.documentElement.dataset.remoteTheme = theme;
+    document.documentElement.dataset.nimiScheme = theme;
   }, [theme]);
 
   useEffect(() => {

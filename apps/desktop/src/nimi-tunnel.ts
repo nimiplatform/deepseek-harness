@@ -59,7 +59,6 @@ const MAX_SUBMIT_TEXT_BYTES = 64 * 1024
 const MAX_ASSET_BYTES = 32 * 1024 * 1024
 const MAX_FEEDBACK_CHARS = 4_000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
-const SLOT_ID_RE = /^[a-z][a-z0-9_-]{0,31}$/u
 
 function isLoopbackAddress(remoteAddress: string | undefined): boolean {
   return remoteAddress === '127.0.0.1' || remoteAddress === '::ffff:127.0.0.1'
@@ -170,14 +169,10 @@ export async function createNimiDshTunnelServer(
       if (method === 'POST' && pathname === '/api/dsh/sessions') {
         const body = await readJsonBody(req)
         const requestId = requireUuid(body.requestId, 'requestId')
-        const rawSlot = typeof body.slotId === 'string' ? body.slotId.trim() : typeof body.configRef === 'string' ? body.configRef.trim() : undefined
-        if (rawSlot !== undefined && !SLOT_ID_RE.test(rawSlot)) {
-          throw Object.assign(new Error('Invalid slotId.'), { statusCode: 400 })
+        if (Object.keys(body).some(key => key !== 'requestId') || url.search) {
+          throw Object.assign(new Error('Session creation accepts only requestId.'), { statusCode: 400 })
         }
-        const result = await rpc('remote.session.create', {
-          requestId,
-          ...(rawSlot ? { configRef: rawSlot } : {}),
-        }, scopeSignal)
+        const result = await rpc('remote.session.create', { requestId }, scopeSignal)
         writeJson(res, 200, result)
         return
       }

@@ -26,8 +26,8 @@ import type { NimiJsonObject } from '@nimiplatform/sdk/contracts'
 
 const MAIN_SLOT_ID = 'main'
 const MAIN_MODEL_ID = `config.${MAIN_SLOT_ID}`
-const UNCONFIGURED_MAIN_MESSAGE = 'No chat model is configured. Open Nimi settings and use the button at the edge of the window to choose a model.'
-const SHELL_OWNED_SELECTION_MESSAGE = 'Choose a chat model with the Nimi button in the model settings window.'
+const UNCONFIGURED_MAIN_MESSAGE = 'No chat model is configured. Choose a chat model in Nimi Center from Settings → Models.'
+const SHELL_OWNED_SELECTION_MESSAGE = 'Choose a chat model in Nimi Center from Settings → Models.'
 
 type Message = NimiLocalAppTextTurnInput['messages'][number]
 type Item = NonNullable<Message['turnItems']>[number]

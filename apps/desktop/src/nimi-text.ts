@@ -199,7 +199,7 @@ export function createNimiModelCatalog(service: ConfigService) {
     },
     async speechRoute(capability: 'audio.synthesize' | 'audio.transcribe') {
       const preferredSlot = capability === 'audio.transcribe' ? 'transcribe' : 'speech'
-      const snapshot = await service.get({ slotId: preferredSlot }).catch(() => service.get({ slotId: MAIN_TEXT_SLOT_ID }))
+      const snapshot = await service.get({ slotId: preferredSlot })
       const target = snapshot.effectiveSelections.find(s => s.capabilityContract === capability && s.state === 'ready')
       return target?.resource?.oneofKind ?? null
     },
@@ -265,7 +265,6 @@ async function runAudioTranscription(
     readonly language: string
     readonly prompt: string
     readonly timestamps?: boolean
-    readonly slotId?: string
   },
   signal: AbortSignal,
 ) {
@@ -284,7 +283,7 @@ async function runAudioTranscription(
     responseFormat: '',
     ...(input.timestamps === undefined ? {} : { timestamps: input.timestamps }),
     inputs: [{ role: 'source', ref: { artifactId: uploaded.artifactId }, mediaKind: 'audio' }],
-  }, { selection: { slotId: input.slotId || 'transcribe' } })
+  }, { selection: { slotId: 'transcribe' } })
   const job = await waitForSpeechJob(scenarioJobs, submitted.job, signal)
   const text = job.transcription?.text || ''
   return {
@@ -417,9 +416,8 @@ export function serveNimiText(
       const language = 'language' in message && typeof message.language === 'string' ? message.language : ''
       const prompt = 'prompt' in message && typeof message.prompt === 'string' ? message.prompt : ''
       const timestamps = 'timestamps' in message && typeof message.timestamps === 'boolean' ? message.timestamps : undefined
-      const rawSlotId = 'slotId' in message ? message.slotId : undefined
-      if (rawSlotId !== undefined && (typeof rawSlotId !== 'string' || !SLOT_ID_PATTERN.test(rawSlotId))) {
-        reply({ error: { reasonCode: 'NIMI_CONFIGURATION_REFERENCE_INVALID', message: 'Invalid Nimi slot identifier.' } })
+      if ('slotId' in message || 'configRef' in message) {
+        reply({ error: { reasonCode: 'NIMI_CONFIGURATION_REFERENCE_INVALID', message: 'Transcription does not accept a model override.' } })
         return true
       }
       if (typeof data !== 'string' || !data || data.length > 4 * Math.ceil(MAX_AUDIO_BYTES / 3)
@@ -440,7 +438,6 @@ export function serveNimiText(
         language,
         prompt,
         ...(timestamps === undefined ? {} : { timestamps }),
-        ...(rawSlotId ? { slotId: rawSlotId } : {}),
       }, controller.signal).then(
         (transcription) => {
           requestAborts.delete(id)

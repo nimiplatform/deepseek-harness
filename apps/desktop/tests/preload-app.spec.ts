@@ -88,14 +88,17 @@ it('exposes the Nimi settings entry without upstream update controls in the mana
     await import('../src/preload-app.ts')
     const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
     expect(api.updates).toBeUndefined()
-    await api.nimi!.openSettings()
-    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiSettings)
+    for (const target of ['account', 'main', 'speech', 'transcribe'] as const) {
+      await api.nimi!.openSettings(target)
+      expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiSettings, target)
+    }
+    expect(api.nimi).not.toHaveProperty('slotChanged')
   } finally {
     process.argv = argv
   }
 })
 
-it('hands off the boot prompt and ignores account details returned after sign-out', async () => {
+it('hands off the boot prompt without querying account details from the product window', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/'))
   vi.stubGlobal('process', { ...process, argv: [...process.argv, '--nimi-managed'] })
   await import('../src/preload-app.ts')
@@ -103,23 +106,38 @@ it('hands off the boot prompt and ignores account details returned after sign-ou
   const onState = () => electron.ipcRenderer.on.mock.calls.filter(([channel]) => channel === DESKTOP_IPC.nimiStateChanged).at(-1)![1]
   const boot = onState()
   const signedOut = { status: 'signed-out', appId: 'ai.nimi.dsh', errorCode: 'session-invalid' }
+  const connecting = { status: 'connecting', appId: 'ai.nimi.dsh' }
+  const workspace = document.createElement('input')
+  document.body.append(workspace)
+  workspace.focus()
+  boot(null, connecting)
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(workspace.hasAttribute('inert')).toBe(false)
   boot(null, signedOut)
   const dialog = document.querySelector('[role="dialog"]')
   expect(dialog).not.toBeNull()
   expect(dialog?.textContent).not.toContain('session-invalid')
+  expect(workspace.hasAttribute('inert')).toBe(true)
+  expect(dialog?.contains(document.activeElement)).toBe(true)
+  boot(null, connecting)
+  expect(dialog?.getAttribute('aria-busy')).toBe('true')
+  expect(workspace.hasAttribute('inert')).toBe(true)
+  boot(null, signedOut)
+  expect(dialog?.querySelector('button')?.disabled).toBe(false)
+  boot(null, { status: 'ready', appId: 'ai.nimi.dsh' })
+  expect(workspace.hasAttribute('inert')).toBe(false)
+  expect(dialog?.isConnected).toBe(false)
 
   const listener = vi.fn()
   const unsubscribe = api.nimi!.subscribeState(listener)
   expect(dialog?.isConnected).toBe(false)
   expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.nimiStateChanged, boot)
-  const account = Promise.withResolvers<unknown>()
-  electron.ipcRenderer.invoke.mockReturnValueOnce(account.promise)
   const notify = onState()
-  notify(null, { status: 'ready', appId: 'ai.nimi.dsh' })
+  const ready = { status: 'ready', appId: 'ai.nimi.dsh' }
+  notify(null, ready)
   notify(null, signedOut)
-  account.resolve({ ok: true, value: { currentUser: { state: 'ready', value: { displayName: 'Grace' } } } })
-  await new Promise<void>((resolve) => { setImmediate(resolve) })
-  expect(listener.mock.calls).toEqual([[signedOut]])
+  expect(listener.mock.calls).toEqual([[ready], [signedOut]])
+  expect(electron.ipcRenderer.invoke).not.toHaveBeenCalledWith('nimi:runtime:invoke', expect.anything())
   unsubscribe()
 })
 
@@ -408,23 +426,21 @@ it('exposes the full typed Nimi desktop bridge surface when managed by Nimi', as
     electron.ipcRenderer.invoke.mockImplementation(async (channel: string) => {
       if (channel === DESKTOP_IPC.nimiStateGet) return { status: 'ready', appId: 'ai.nimi.dsh' }
       if (channel === DESKTOP_IPC.nimiRecheck) return { status: 'ready', appId: 'ai.nimi.dsh' }
-      if (channel === 'nimi:runtime:invoke') return { ok: true, value: { state: 'ready', currentUser: { state: 'ready', value: { displayName: 'Ada', handle: 'ada' } } } }
       return undefined
     })
     await import('../src/preload-app.ts')
     const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
     expect(api.nimi).toBeDefined()
     const state = await api.nimi!.getState()
-    expect(state).toMatchObject({ status: 'ready', appId: 'ai.nimi.dsh', account: { displayName: 'Ada', handle: 'ada' } })
+    expect(state).toEqual({ status: 'ready', appId: 'ai.nimi.dsh' })
+    expect(electron.ipcRenderer.invoke.mock.calls).toEqual([[DESKTOP_IPC.nimiStateGet]])
     await api.nimi!.openHome('integrations')
-    await api.nimi!.adoptLatestRevision?.('work')
-    await api.nimi!.aiConfig.get({ includeRecords: true })
-    await api.nimi!.aiConfig.listOptions({ kind: 'cloud-connectors', capabilityContract: 'text.generate' })
+    await api.nimi!.adoptLatestRevision?.('main')
+    expect(api.nimi).not.toHaveProperty('aiConfig')
     await api.nimi!.integrations.listCatalog()
     await api.nimi!.importHomeChat('{"format":"nimi.home-chat.v1"}')
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiOpenHome, 'integrations')
-    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiAdoptRevision, 'work')
-    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiAiConfigGet, { includeRecords: true })
+    expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiAdoptRevision, 'main')
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiIntegrationsList)
     expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.nimiImportHomeChat, '{"format":"nimi.home-chat.v1"}')
 

@@ -142,6 +142,14 @@ describe('Nimi text IPC server', () => {
     expect('ensureRouteConfig' in catalog).toBe(false)
   })
 
+  it('reports speech configuration errors without reading the chat model', async () => {
+    const get = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ effectiveSelections: [] })
+    const catalog = createNimiModelCatalog({ get } as never)
+    await expect(catalog.speechRoute('audio.synthesize')).rejects.toThrow('offline')
+    await expect(catalog.speechRoute('audio.transcribe')).resolves.toBeNull()
+    expect(get.mock.calls).toEqual([[{ slotId: 'speech' }], [{ slotId: 'transcribe' }]])
+  })
+
   it('transcribes audio over Host<->Worker IPC via artifacts.uploadStream + scenarioJobs', async () => {
     const child = Object.assign(new ChildProcess(), {
       connected: true,
@@ -168,7 +176,6 @@ describe('Nimi text IPC server', () => {
       data: Buffer.from('fake-audio').toString('base64'),
       mimeType: 'audio/mpeg',
       language: 'en',
-      slotId: 'transcribe',
     })
     await vi.waitFor(() => expect(child.send).toHaveBeenCalledWith(expect.objectContaining({
       type: 'nimi-text-reply',
@@ -183,20 +190,18 @@ describe('Nimi text IPC server', () => {
       inputs: [{ role: 'source', ref: { artifactId: 'audio-art-1' }, mediaKind: 'audio' }],
     }), { selection: { slotId: 'transcribe' } })
 
-    // Legacy configRef alias is ignored; omitting slotId defaults to the declared transcribe slot.
-    const id2 = '00000000-0000-4000-8000-000000000002'
-    bridge.receive({
-      type: 'nimi-text',
-      operation: 'transcribe-audio',
-      id: id2,
-      data: Buffer.from('fake-audio').toString('base64'),
-      mimeType: 'audio/mpeg',
-      configRef: 'main',
-    })
-    await vi.waitFor(() => expect(submit).toHaveBeenCalledTimes(2))
-    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: 'speech-transcribe',
-    }), { selection: { slotId: 'transcribe' } })
+    for (const override of [{ slotId: 'main' }, { slotId: 'transcribe' }, { configRef: 'main' }]) {
+      vi.mocked(child.send).mockClear()
+      bridge.receive({
+        type: 'nimi-text', operation: 'transcribe-audio', id,
+        data: Buffer.from('fake-audio').toString('base64'), mimeType: 'audio/mpeg', ...override,
+      })
+      expect(child.send).toHaveBeenCalledWith(expect.objectContaining({
+        error: expect.objectContaining({ reasonCode: 'NIMI_CONFIGURATION_REFERENCE_INVALID' }),
+      }), expect.any(Function))
+    }
+    expect(upload).toHaveBeenCalledOnce()
+    expect(submit).toHaveBeenCalledOnce()
     bridge.dispose()
   })
 

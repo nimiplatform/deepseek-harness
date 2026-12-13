@@ -1,9 +1,9 @@
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { NimiDesktopBridge, NimiDesktopState } from '../types.ts'
 
-/** The access prompt and the account section observe the same desktop session. */
+/** The access prompt follows the desktop session through sign-in and rechecks. */
 export class NimiDesktopSource {
-  /** Latest host notification, shared by the workspace access gate and the account view. */
+  /** Latest host notification for the workspace access gate. */
   readonly store = createSnapshotStore<NimiDesktopState>({ status: 'connecting', appId: 'ai.nimi.dsh' })
   private live = true
   private revision = 0

@@ -50,6 +50,35 @@ function createFakeContext(services: Record<string, unknown>) {
 }
 
 describe('Nimi worker ecosystem plugin', () => {
+  it('creates once per remote request and rejects model overrides before touching the workspace', async () => {
+    const pending = Promise.withResolvers<{ sessionId: SessionId }>()
+    const create = vi.fn(() => pending.promise)
+    const { ctx } = createFakeContext({
+      sessionController: { create },
+      workspaceRegistry: { list: () => [{ id: 'workspace' }] },
+    })
+    const plugin = installNimiEcosystemPlugin(ctx, { attachProcessRpc: false })
+    try {
+      const requestId = '00000000-0000-4000-8000-000000000001'
+      const invoke = (extra: object = {}) => plugin.handleWorkerRpc('remote.session.create', { requestId, ...extra })
+      await expect(invoke({ slotId: 'speech' })).rejects.toThrow('only requestId')
+      await expect(invoke({ configRef: 'main' })).rejects.toThrow('only requestId')
+      expect(create).not.toHaveBeenCalled()
+      const first = invoke()
+      const duplicate = invoke()
+      pending.resolve({ sessionId: SessionId('created') })
+      await expect(first).resolves.toMatchObject({ id: 'created' })
+      await expect(duplicate).resolves.toEqual(await invoke())
+      expect(create).toHaveBeenCalledOnce()
+      create.mockRejectedValueOnce(new Error('creation failed'))
+      await expect(plugin.handleWorkerRpc('remote.session.create', {
+        requestId: '00000000-0000-4000-8000-000000000002',
+      })).rejects.toThrow('creation failed')
+    } finally {
+      plugin.dispose()
+    }
+  })
+
   it('acknowledges the adopted chat revision only after the adapter confirms it', async () => {
     const { ctx } = createFakeContext({})
     const pending = Promise.withResolvers<undefined>()
@@ -326,7 +355,7 @@ describe('Nimi worker ecosystem plugin', () => {
     plugin.dispose()
   })
 
-  it('uses the declared transcribe slot in nimi_transcribe_audio instead of inheriting chat slot main, and appends events array in nimi.importHomeChat', async () => {
+  it('rejects tool routing arguments and appends events in nimi.importHomeChat', async () => {
     const workspace = await mkdtemp(join(tmpdir(), 'dsh-nimi-eco-home-'))
     const homeDir = await mkdtemp(join(tmpdir(), 'dsh-nimi-eco-homedir-'))
     await writeFile(join(workspace, 'clip.wav'), Buffer.from('RIFF0000WAVE'))
@@ -370,15 +399,17 @@ describe('Nimi worker ecosystem plugin', () => {
         { signal: new AbortController().signal, agent: { id: SessionId('s-audio'), model: { current: () => ({ provider: 'nimi', model: 'config.main' }) } } },
       )
       expect(out).toMatchObject({ text: 'hello world', path: 'clip.wav' })
-      expect(transcribeAudio).toHaveBeenCalledWith(expect.objectContaining({ slotId: 'transcribe' }), expect.any(AbortSignal))
-      expect(transcribeAudio.mock.calls[0]?.[0]).not.toHaveProperty('configRef')
-
-      // Explicit slotId override still passes through cleanly
-      await tool('nimi_transcribe_audio').execute(
-        { path: 'clip.wav', slotId: 'custom_asr' },
-        { signal: new AbortController().signal, agent: { id: SessionId('s-audio'), model: { current: () => ({ provider: 'nimi', model: 'config.main' }) } } },
-      )
-      expect(transcribeAudio).toHaveBeenLastCalledWith(expect.objectContaining({ slotId: 'custom_asr' }), expect.any(AbortSignal))
+      expect(transcribeAudio.mock.calls[0]?.[0]).toEqual({
+        audioBytesBase64: Buffer.from('RIFF0000WAVE').toString('base64'),
+        mimeType: 'audio/wav',
+      })
+      for (const override of [{ slotId: 'custom_asr' }, { configRef: 'main' }]) {
+        await expect(tool('nimi_transcribe_audio').execute(
+          { path: 'clip.wav', ...override },
+          { signal: new AbortController().signal },
+        )).rejects.toThrow('Transcription accepts only')
+      }
+      expect(transcribeAudio).toHaveBeenCalledOnce()
 
       // 2. nimi.importHomeChat appends events array, refreshes projection cache, and deduplicates cleanly
       const payload = {

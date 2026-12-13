@@ -135,7 +135,6 @@ export interface NimiEcosystemClient {
     readonly mimeType: string
     readonly language?: string
     readonly prompt?: string
-    readonly slotId?: string
   }, signal?: AbortSignal): Promise<{ readonly text: string }>
 }
 
@@ -612,7 +611,6 @@ export function createProcessNimiEcosystemClient(): NimiEcosystemClient {
       mimeType: input.mimeType,
       ...(input.language ? { language: input.language } : {}),
       ...(input.prompt ? { prompt: input.prompt } : {}),
-      ...(input.slotId ? { slotId: input.slotId } : {}),
     }, signal),
   }
 }
@@ -648,7 +646,7 @@ export function installNimiEcosystemPlugin(
   const activityRevisions = new Map<string, number>()
   const sessionTitles = new Map<string, string>()
   const liveStreamText = new Map<string, { text: string; activeTool?: string | undefined }>()
-  const createdSessionsByRequestId = new Map<string, { readonly id: string; readonly title: string }>()
+  const createdSessionsByRequestId = new Map<string, Promise<{ readonly id: string; readonly title: string }>>()
   const trackedRequests = new Map<string, TrackedRemoteRequest>() // key: `${sessionId}:${requestId}`
   const activeRequestBySession = new Map<string, string>()
   const attachmentPathByFileId = new Map<string, {
@@ -954,7 +952,6 @@ export function installNimiEcosystemPlugin(
           path: { type: 'string', minLength: 1, description: 'Workspace-relative path to the audio file (<= 25 MiB).' },
           language: { type: 'string', description: 'Optional BCP-47 language hint (e.g. en, zh).' },
           prompt: { type: 'string', description: 'Optional vocabulary or transcription guidance.' },
-          slotId: { type: 'string', description: 'Optional Nimi AI slot ID to use for transcription (defaults to "transcribe").' },
         },
         additionalProperties: false,
       },
@@ -980,7 +977,9 @@ export function installNimiEcosystemPlugin(
           readonly path?: string
           readonly language?: string
           readonly prompt?: string
-          readonly slotId?: string
+        }
+        if (Object.keys(args).some(key => !['path', 'language', 'prompt'].includes(key))) {
+          throw rpcError('INVALID_ARGUMENT', 'Transcription accepts only path, language and prompt.')
         }
         const relPath = typeof args.path === 'string' ? args.path.trim() : ''
         if (!relPath) throw new Error('path is required')
@@ -991,13 +990,11 @@ export function installNimiEcosystemPlugin(
         if (info.size > MAX_AUDIO_BYTES) throw new Error('Audio file exceeds 25 MiB limit')
         const mimeType = guessAudioMimeType(targetReal) ?? 'audio/mpeg'
         const bytes = await readFile(targetReal)
-        const explicitSlotId = typeof args.slotId === 'string' && args.slotId.trim() ? args.slotId.trim() : undefined
         const result = await client.transcribeAudio({
           audioBytesBase64: bytes.toString('base64'),
           mimeType,
           ...(typeof args.language === 'string' && args.language.trim() ? { language: args.language.trim() } : {}),
           ...(typeof args.prompt === 'string' && args.prompt.trim() ? { prompt: args.prompt.trim() } : {}),
-          slotId: explicitSlotId ?? 'transcribe',
         }, exec.signal)
         return { text: result.text, path: relativePosix, mimeType, bytes: bytes.byteLength }
       },
@@ -1358,7 +1355,6 @@ export function installNimiEcosystemPlugin(
         readonly projections?: { readonly values?: { readonly title?: { readonly title?: string } } }
       }[] }>
       create(req: { readonly workspaceId?: unknown; readonly cwd?: string }): Promise<{ readonly sessionId: SessionId }>
-      selectModel(req: { readonly sessionId: SessionId; readonly provider: string; readonly model: string }): Promise<unknown>
       prompt(req: {
         readonly requestId: unknown
         readonly sessionId: SessionId
@@ -1495,27 +1491,21 @@ export function installNimiEcosystemPlugin(
       }
 
       case 'remote.session.create': {
-        const requestId = String(input.requestId ?? '')
+        const requestId = input.requestId
+        if (typeof requestId !== 'string' || !requestId || Object.keys(input).length !== 1) {
+          throw rpcError('INVALID_ARGUMENT', 'Session creation accepts only requestId.')
+        }
         const existing = createdSessionsByRequestId.get(requestId)
         if (existing) return existing
         if (!sessionController) throw rpcError('UNAVAILABLE', 'Session controller is unavailable')
         const workspace = ctx.get('workspaceRegistry')?.list()[0]
         if (!workspace) throw rpcError('SESSION_WORKSPACE_UNAVAILABLE', 'Open Nimi DSH on the desktop and add a workspace first')
-        const created = await sessionController.create({ workspaceId: workspace.id })
-        const configRef = typeof input.configRef === 'string' && input.configRef.trim() ? input.configRef.trim() : undefined
-        if (configRef) {
-          const modelId = configRef === 'default' || configRef === 'configured'
-            ? 'configured'
-            : configRef.startsWith('config.') ? configRef : `config.${configRef}`
-          await sessionController.selectModel({
-            sessionId: created.sessionId,
-            provider: 'nimi',
-            model: modelId,
-          }).catch(() => undefined)
-        }
-        const record = { id: String(created.sessionId), title: 'New Session' }
-        createdSessionsByRequestId.set(requestId, record)
-        return record
+        // The managed profile already binds new sessions to the main chat model.
+        const creation = sessionController.create({ workspaceId: workspace.id }).then(created => ({
+          id: String(created.sessionId), title: 'New Session',
+        }))
+        createdSessionsByRequestId.set(requestId, creation)
+        return creation
       }
 
       case 'remote.session.submit': {

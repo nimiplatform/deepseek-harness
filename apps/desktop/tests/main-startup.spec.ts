@@ -547,12 +547,13 @@ describe('desktop main startup', () => {
     }))
     let invalidate: () => void
     const bindWindow = vi.fn()
+    const prepareSession = vi.fn().mockRejectedValue({ reasonCode: 'session-invalid' })
     vi.doMock('@nimiplatform/kit/shell/electron/main', () => ({
       NIMI_ELECTRON_APP_ASSET_PROTOCOL_REGISTRATION: {},
       createNimiElectronAppChromeHost: () => ({ bindWindow }),
       registerNimiElectronAppBridge: (options: { onSessionInvalidated: () => void }) => {
         invalidate = options.onSessionInvalidated
-        return { prepareSession: vi.fn().mockRejectedValue({ reasonCode: 'session-invalid' }), unregister: vi.fn() }
+        return { prepareSession, unregister: vi.fn() }
       },
     }))
     onTestFinished(() => {
@@ -564,26 +565,49 @@ describe('desktop main startup', () => {
     await harness.navigated.promise
     const sender = harness.windows[0]!.webContents
     const open = harness.handlers.get(DESKTOP_IPC.nimiSettings)!
+    expect(harness.handlers.has('dsh-desktop:nimi-ai-config-get')).toBe(false)
+    expect(harness.handlers.has('dsh-desktop:nimi-ai-config-list-options')).toBe(false)
     const other = { mainFrame: sender.mainFrame }
     await expect(open({ sender: other, senderFrame: other.mainFrame })).rejects.toThrow('unowned renderer')
     await expect(open({ sender, senderFrame: { url: sender.mainFrame.url } })).rejects.toThrow('unowned renderer')
     expect(bindWindow).not.toHaveBeenCalled()
 
-    await invoke(DESKTOP_IPC.nimiSettings, 'app')
+    await expect(invoke(DESKTOP_IPC.nimiSettings, 'app', 'unknown')).rejects.toThrow('Invalid Nimi settings target')
+    expect(() => invoke(DESKTOP_IPC.nimiSlotChanged, 'app')).toThrow('unowned renderer')
+    await invoke(DESKTOP_IPC.nimiSettings, 'app', 'account')
     const settings = harness.windows[1]!
     expect(bindWindow).toHaveBeenCalledExactlyOnceWith(settings)
     expect(settings.urls).toEqual(['dsh-app://nimi/'])
     expect(settings.options).toMatchObject({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } })
     settings.minimized = true
-    await invoke(DESKTOP_IPC.nimiSettings, 'app')
+    await invoke(DESKTOP_IPC.nimiSettings, 'app', 'transcribe')
+    settings.webContents.emit('dom-ready')
+    settings.webContents.emit('did-finish-load')
+    expect(settings.webContents.send.mock.calls.filter(([channel]) => channel === DESKTOP_IPC.nimiCenterTarget)).toEqual([
+      [DESKTOP_IPC.nimiCenterTarget, 'account'],
+      [DESKTOP_IPC.nimiCenterTarget, 'transcribe'],
+    ])
+    const changed = harness.handlers.get(DESKTOP_IPC.nimiSlotChanged)!
+    const frame = settings.webContents.mainFrame
+    expect(() => changed({ sender: settings.webContents, senderFrame: { url: frame.url } })).toThrow('unowned renderer')
+    expect(() => changed({ sender: settings.webContents, senderFrame: frame })).not.toThrow()
     expect(bindWindow).toHaveBeenCalledOnce()
     expect(settings.restore).toHaveBeenCalledOnce()
     expect(settings.focus).toHaveBeenCalledOnce()
 
     invalidate!()
     expect(settings.isDestroyed()).toBe(true)
+    expect(() => changed({ sender: settings.webContents, senderFrame: frame })).toThrow('unowned renderer')
     expect(invoke(DESKTOP_IPC.nimiStateGet, 'app')).toMatchObject({ status: 'signed-out' })
     expect(() => invoke(DESKTOP_IPC.nimiAdoptRevision, 'app', 'main')).toThrow('session is not ready')
+    const rechecking = Promise.withResolvers<undefined>()
+    prepareSession.mockReturnValueOnce(rechecking.promise)
+    const check = invoke(DESKTOP_IPC.nimiRecheck, 'app')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(invoke(DESKTOP_IPC.nimiStateGet, 'app')).toMatchObject({ status: 'connecting' })
+    invalidate!()
+    rechecking.resolve(undefined)
+    await expect(check).resolves.toMatchObject({ status: 'signed-out' })
   })
 
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {

@@ -85,6 +85,23 @@ describe('Nimi DSH pc-app-tunnel server and allowlist', () => {
     expect(matchTunnelRoute(NIMI_DSH_TUNNEL_ROUTES, REMOTE_TUNNEL_STREAM_KIND.HTTP, 'POST', '/api/dsh/sessions/s1/submit')).toBe(true)
   })
 
+  it('accepts a request id alone when opening a remote conversation', async () => {
+    const rpc = vi.fn(async () => ({ id: 'created' }))
+    const server = await createNimiDshTunnelServer(rpc as never, new AbortController().signal)
+    closers.push(server.close)
+    const requestId = '00000000-0000-4000-8000-000000000001'
+    const post = (extra: object, query = '') => rawHttpRequest(server.baseUrl, '/api/dsh/sessions' + query, {
+      method: 'POST', body: JSON.stringify({ requestId, ...extra }),
+    })
+    for (const override of [{ slotId: 'main' }, { slotId: 'speech' }, { configRef: 'configured' }, { slotId: null }]) {
+      expect((await post(override)).status).toBe(400)
+    }
+    expect((await post({}, '?slotId=other')).status).toBe(400)
+    expect(rpc).not.toHaveBeenCalled()
+    expect((await post({})).status).toBe(200)
+    expect(rpc).toHaveBeenCalledWith('remote.session.create', { requestId }, expect.any(AbortSignal))
+  })
+
   it('dispatches allowlisted routes to worker RPC and rejects browser CSRF headers', async () => {
     const rpc = vi.fn(async (op: string, payload?: unknown) => {
       if (op === 'remote.session.list') return { sessions: [{ id: 's1', title: 'Demo' }], nextOffset: null }

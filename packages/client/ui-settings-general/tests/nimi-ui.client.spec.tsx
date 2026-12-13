@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { allowAllAccess, bindSnapshotSelector, contextMenuHook, responsiveHooks, themeHooks } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -38,7 +38,61 @@ const t = ((key: string, params?: Record<string, string>) => {
 }) as never
 
 describe('Desktop workspace and model access', () => {
-  it('shows NimiAccessGateOverlay only when signed-out or unavailable and triggers Recheck / Open Home', async () => {
+  it('isolates the old workspace through a recheck and releases only its own locks on ready', async () => {
+    const store = createSnapshotStore<NimiDesktopState>({ status: 'connecting', appId: 'ai.nimi.dsh' })
+    const change = (status: NimiDesktopState['status']) => {
+      act(() => { store.set({ status, appId: 'ai.nimi.dsh' }) })
+    }
+    const { container, unmount } = render(
+      <>
+        <button type="button">Previous workspace</button>
+        <NimiAccessGateOverlay
+          {...kit}
+          t={t}
+          useNimiState={bindSnapshotSelector(store)}
+          openHome={vi.fn(async () => {})}
+          recheck={vi.fn(async () => store.getSnapshot())}
+        />
+      </>,
+    )
+    const previous = screen.getByText('Previous workspace')
+    previous.focus()
+    expect(container.hasAttribute('inert')).toBe(false)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    change('ready')
+    const locked = document.createElement('div')
+    locked.setAttribute('inert', '')
+    const portal = document.createElement('div')
+    document.body.append(locked)
+    try {
+      change('signed-out')
+      expect(container.hasAttribute('inert')).toBe(true)
+      expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true)
+      change('connecting')
+      expect(screen.getByRole('dialog').getAttribute('aria-busy')).toBe('true')
+      expect(container.hasAttribute('inert')).toBe(true)
+      document.body.append(portal)
+      await waitFor(() => expect(portal.hasAttribute('inert')).toBe(true))
+      fireEvent.keyDown(document, { key: 'Escape' })
+      expect(container.hasAttribute('inert')).toBe(true)
+      change('unavailable')
+      expect(screen.getByText(en['nimi.gate.unavailableDescription'])).toBeTruthy()
+      change('connecting')
+      change('ready')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(container.hasAttribute('inert')).toBe(false)
+      expect(portal.hasAttribute('inert')).toBe(false)
+      expect(locked.hasAttribute('inert')).toBe(true)
+      change('signed-out')
+      unmount()
+      expect(portal.hasAttribute('inert')).toBe(false)
+    } finally {
+      locked.remove()
+      portal.remove()
+    }
+  })
+
+  it('offers Recheck and Open Home after losing access', async () => {
     const store = createSnapshotStore<NimiDesktopState>({
       status: 'signed-out',
       appId: 'ai.nimi.dsh',
@@ -68,11 +122,8 @@ describe('Desktop workspace and model access', () => {
   })
 
   it('renders NimiAccountSection and imports nimi.home-chat.v1 JSON into a session', async () => {
-    const store = createSnapshotStore<NimiDesktopState>({
-      status: 'ready',
-      appId: 'ai.nimi.dsh',
-      account: { displayName: 'Grace', handle: 'grace', userId: 'u-1' },
-    })
+    const openAccount = vi.fn(async () => {})
+    const openPermissions = vi.fn(async () => {})
     const importHomeChat = vi.fn(async () => ({
       sessionId: 'sess-9',
       title: 'Imported Chat',
@@ -88,15 +139,18 @@ describe('Desktop workspace and model access', () => {
         {...kit}
         t={t}
         close={close}
-        useNimiState={bindSnapshotSelector(store)}
-        openHome={vi.fn(async () => {})}
-        recheck={vi.fn(async () => store.getSnapshot())}
+        openAccount={openAccount}
+        openPermissions={openPermissions}
         importHomeChat={importHomeChat}
         openSession={openSession}
       />,
     )
 
-    expect(screen.getByRole('heading', { name: 'Grace (@grace)' })).toBeTruthy()
+    fireEvent.click(screen.getByText(en['nimi.action.openAccount']))
+    fireEvent.click(screen.getByText(en['nimi.action.openHomePermissions']))
+    expect(openAccount).toHaveBeenCalledOnce()
+    expect(openPermissions).toHaveBeenCalledOnce()
+    expect(screen.queryByText(en['nimi.action.recheck'])).toBeNull()
     const picker = document.querySelector('input[type="file"]')!
     const unreadable = { text: async () => { throw new Error('unreadable') } }
     fireEvent.change(picker, { target: { files: [unreadable] } })
@@ -112,8 +166,8 @@ describe('Desktop workspace and model access', () => {
     expect(close).toHaveBeenCalledOnce()
   })
 
-  it('opens the protected drawer without adopting a model change until requested', async () => {
-    const openNimiSettings = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('unavailable'))
+  it('opens the requested Center section without adopting a model change until requested', async () => {
+    const openNimiSettings = vi.fn(async () => {})
     const adoptLatestRevision = vi.fn(async () => {})
     render(
       <NimiModelsSection
@@ -125,11 +179,14 @@ describe('Desktop workspace and model access', () => {
       />,
     )
     fireEvent.click(screen.getByText(en['nimi.open']))
-    expect(openNimiSettings).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText(en['nimi.models.transcribe']))
+    fireEvent.click(screen.getByText(en['nimi.models.speech']))
+    expect(openNimiSettings.mock.calls).toEqual([['main'], ['transcribe'], ['speech']])
     expect(adoptLatestRevision).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText(en['nimi.models.adoptRevision']))
     expect(await screen.findByRole('status')).toBeTruthy()
     expect(adoptLatestRevision).toHaveBeenCalledWith('main')
+    openNimiSettings.mockRejectedValueOnce(new Error('unavailable'))
     fireEvent.click(screen.getByText(en['nimi.open']))
     expect((await screen.findByRole('alert')).textContent).toBe(en['nimi.settingsError'])
     expect(screen.queryByRole('status')).toBeNull()
