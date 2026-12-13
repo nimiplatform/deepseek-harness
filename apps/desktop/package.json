@@ -49,8 +49,8 @@
     "purge:latest": "tsx scripts/upload-target.ts --latest --purge-only"
   },
   "dependencies": {
-    "@nimiplatform/kit": "^0.25.0-rc.2",
-    "@nimiplatform/sdk": "^0.25.0-rc.1",
+    "@nimiplatform/kit": "^0.26.0-rc.1",
+    "@nimiplatform/sdk": "^0.26.0-rc.1",
     "electron-updater": "^6.8.9",
     "semver": "^7.8.5",
     "ws": "^8.21.3",

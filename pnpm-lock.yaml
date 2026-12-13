@@ -839,11 +839,11 @@ importers:
         specifier: workspace:*
         version: link:../../packages/util/error
       '@nimiplatform/kit':
-        specifier: ^0.25.0-rc.2
-        version: 0.25.0-rc.2(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(electron@45.7.0)(hls.js@1.7.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.5(@types/node@22.20.1))(simplex-noise@4.0.3)(three@0.187.0)(wlipsync@1.3.1)
+        specifier: ^0.26.0-rc.1
+        version: 0.26.0-rc.1(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(electron@45.7.0)(hls.js@1.7.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.5(@types/node@22.20.1))(simplex-noise@4.0.3)(three@0.187.0)(wlipsync@1.3.1)
       '@nimiplatform/sdk':
-        specifier: ^0.25.0-rc.1
-        version: 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+        specifier: ^0.26.0-rc.1
+        version: 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
       electron-updater:
         specifier: ^6.8.9
         version: 6.8.9
@@ -1084,8 +1084,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/util/workspace-path
       '@nimiplatform/sdk':
-        specifier: ^0.25.0-rc.1
-        version: 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+        specifier: ^0.26.0-rc.1
+        version: 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
       '@types/ws':
         specifier: ^8.18.1
         version: 8.18.1
@@ -24547,19 +24547,19 @@ packages:
       '@emnapi/core': ^1.7.1
       '@emnapi/runtime': ^1.7.1
 
-  '@nimiplatform/kit-protected-local-darwin-arm64@0.25.0-rc.2':
-    resolution: {integrity: sha512-sylQBDNEs1QDQz26FZKnTE+qPxJxdb2jogzf63d+/HzFbZNLtlsDGb9xOo6Fy6Hb2+wyTRKdiGUEemba68byKg==}
+  '@nimiplatform/kit-protected-local-darwin-arm64@0.26.0-rc.1':
+    resolution: {integrity: sha512-QQKWJvayP/djSBD/AERwp8USeXwdIH7B/qRPzs/XXpCAYlEfM/1qK5VvwStO5iBD2+Q2dwB3DKj+ZRq98kuKTQ==}
     engines: {node: ^22.23.4 || ^24.22.1 || ^26.12.1}
     cpu: [arm64]
     os: [darwin]
 
-  '@nimiplatform/kit-protected-local-win32-x64@0.25.0-rc.2':
-    resolution: {integrity: sha512-2wcg/nyQYBlv7jeEWaSKgd1RoYCSv0RUAZDg5nkoB3t1l/3PGvzlY8l6JoOBQeS/Brp+dmbJyMh/Aup6Km2aqg==}
+  '@nimiplatform/kit-protected-local-win32-x64@0.26.0-rc.1':
+    resolution: {integrity: sha512-FvxFDBIqpsJImEl5cigUWUdmkhcoFwp2Ahp/DaNT42nrSnf0tTOyv5bNLjWMSsZjCYrQ5BrNYH3jNSHLFAIyRQ==}
     cpu: [x64]
     os: [win32]
 
-  '@nimiplatform/kit@0.25.0-rc.2':
-    resolution: {integrity: sha512-m7HUxTMpu9s4Cb2jC8SciyR44Qh3GvHi8bKJkvxXuCMOmHWiRsSbt+ddcgysFiJ9NNRKYBzHsUoiXx5TPnZGtQ==}
+  '@nimiplatform/kit@0.26.0-rc.1':
+    resolution: {integrity: sha512-QfZ4ijQp2fORU98S5oyJl/sJ7sNV/WhvKUdk6Ngj0BAUB5i9XYbU/m8OKr8rDGObuhJksnSykk2y9eG73+6VDA==}
     peerDependencies:
       aliyun-rtc-sdk: ^7.0.0
       electron: ^45.7.0
@@ -24593,8 +24593,8 @@ packages:
       wlipsync:
         optional: true
 
-  '@nimiplatform/sdk@0.25.0-rc.1':
-    resolution: {integrity: sha512-znp6lVZPKTSHaDFqjG+2ALUgKcYS3jEtr46qAYbnd8GhKYXhnB5XDudTZz1cHtn9wEScoI3QvoEIxxBTJqiHOg==}
+  '@nimiplatform/sdk@0.26.0-rc.1':
+    resolution: {integrity: sha512-P/sANNklD14D3QR0guuT5C+fMrcgKhNK3E0VYzwGmKmHf+hxvAXJ4+qYxDwnLAg0es8pOQ2Vm/sB1pzLeH69Bg==}
     peerDependencies:
       '@grpc/grpc-js': ^1.14.4
     peerDependenciesMeta:
@@ -33037,16 +33037,16 @@ snapshots:
       '@tybys/wasm-util': 0.10.2
     optional: true
 
-  '@nimiplatform/kit-protected-local-darwin-arm64@0.25.0-rc.2':
+  '@nimiplatform/kit-protected-local-darwin-arm64@0.26.0-rc.1':
     optional: true
 
-  '@nimiplatform/kit-protected-local-win32-x64@0.25.0-rc.2':
+  '@nimiplatform/kit-protected-local-win32-x64@0.26.0-rc.1':
     optional: true
 
-  '@nimiplatform/kit@0.25.0-rc.2(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(electron@45.7.0)(hls.js@1.7.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.5(@types/node@22.20.1))(simplex-noise@4.0.3)(three@0.187.0)(wlipsync@1.3.1)':
+  '@nimiplatform/kit@0.26.0-rc.1(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(electron@45.7.0)(hls.js@1.7.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(sharp@0.35.5(@types/node@22.20.1))(simplex-noise@4.0.3)(three@0.187.0)(wlipsync@1.3.1)':
     dependencies:
       '@grpc/grpc-js': 1.14.7
-      '@nimiplatform/sdk': 0.25.0-rc.1(@grpc/grpc-js@1.14.7)
+      '@nimiplatform/sdk': 0.26.0-rc.1(@grpc/grpc-js@1.14.7)
       '@radix-ui/react-avatar': 1.3.4(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-dialog': 1.3.4(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-popover': 1.3.4(@types/react-dom@19.3.0(@types/react@19.3.2))(@types/react@19.3.2)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -33063,8 +33063,8 @@ snapshots:
       remark-gfm: 4.0.1
       tailwind-merge: 3.7.3
     optionalDependencies:
-      '@nimiplatform/kit-protected-local-darwin-arm64': 0.25.0-rc.2
-      '@nimiplatform/kit-protected-local-win32-x64': 0.25.0-rc.2
+      '@nimiplatform/kit-protected-local-darwin-arm64': 0.26.0-rc.1
+      '@nimiplatform/kit-protected-local-win32-x64': 0.26.0-rc.1
       electron: 45.7.0
       hls.js: 1.7.4
       react: 19.3.1
@@ -33079,7 +33079,7 @@ snapshots:
       - remix
       - supports-color
 
-  '@nimiplatform/sdk@0.25.0-rc.1(@grpc/grpc-js@1.14.7)':
+  '@nimiplatform/sdk@0.26.0-rc.1(@grpc/grpc-js@1.14.7)':
     dependencies:
       '@protobuf-ts/runtime': 2.11.1
     optionalDependencies:
