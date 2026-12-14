@@ -1,7 +1,5 @@
-# Release 0.2.3
+# Nimi DSH 0.2.4
 
-First public Nimi Catalog and hosted Web release of Nimi DSH (adapted from upstream DeepSeek Harness `0.2.2-rc.3`).
+Choose a desktop folder and review proposed code changes with an assistant. Open Nimi Center to choose separate models for chat, transcription and speech. Model changes apply to your next request without discarding the draft.
 
-- Adds native Windows x64 and macOS arm64 `.nimiapp` packages managed by Nimi Home, connecting DeepSeek Harness sessions to Nimi Home AI models, integrations, Home Activity, and account-partitioned local storage.
-- Includes the Nimi DSH Remote Web Companion (`ai.nimi.dsh.sessions`) for creating or resuming desktop sessions, approving file and tool actions, and transferring workspace files up to 32 MiB.
-- Switches all Nimi SDK, Kit, and App Tools dependencies to public npm packages (`@nimiplatform/sdk@0.24.0-rc.10`, `@nimiplatform/kit@0.24.0-rc.16`, `@nimiplatform/app-tools@0.16.0-rc.12`) and adds bilingual storefront metadata.
+Connect the Web companion to a running desktop session to continue a conversation or review proposed actions. Check the workspace and requested permissions before approving access to files.

@@ -88,7 +88,7 @@ switch (process.argv[2]) {
   }
   case 'test':
     await run([
-      'exec', 'vitest', 'run',
+      'exec', 'vitest', 'run', '--maxWorkers=1', '--maxConcurrency=1', '--no-file-parallelism',
       'apps/desktop-host/tests/nimi-model-adapter.spec.ts',
       'apps/desktop-host/tests/nimi-speech.spec.ts',
       'apps/desktop-host/tests/nimi-ecosystem-plugin.spec.ts',

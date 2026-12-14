@@ -10,6 +10,8 @@ permissions:
 env:
   COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
   DSH_TELEMETRY_DISABLED: '1'
+  DSH_GATE_CONCURRENCY: '1'
+  CARGO_BUILD_JOBS: '1'
 jobs:
   prepare:
     runs-on: ubuntu-latest
@@ -20,9 +22,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+          submodules: recursive
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '>=24.24.0 <25.0.0'
+          check-latest: true
           package-manager-cache: false
       - run: corepack enable
       - working-directory: nimi-app
@@ -101,7 +105,7 @@ jobs:
         working-directory: nimi-app
         shell: bash
         run: |
-          matrix=$(jq -c '{include: [.targets[] | {target: ., runner: (if . == "windows-x86_64" then "windows-latest" elif . == "macos-aarch64" then "macos-15" else error("unsupported target") end)}]}' .nimi-targets.json)
+          matrix=$(jq -c '{include: [.targets[] | select(. != "web") | {target: ., runner: (if . == "windows-x86_64" then "windows-latest" elif . == "macos-aarch64" then "macos-15" else error("unsupported target") end)}]}' .nimi-targets.json)
           test "$(jq '.include | length' <<<"$matrix")" -gt 0
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
   build-target:
@@ -111,14 +115,17 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+          submodules: recursive
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '>=24.24.0 <25.0.0'
+          check-latest: true
           package-manager-cache: false
       - run: corepack enable
       - name: Install root workspace dependencies
@@ -145,8 +152,10 @@ jobs:
         shell: pwsh
         run: pnpm exec nimi-app build --target $env:NIMI_APP_TARGET --production
       - name: Require build to preserve the tracked source tree
-        shell: bash
-        run: test -z "$(git status --porcelain)"
+        shell: pwsh
+        run: |
+          $changes = git status --porcelain
+          if ($LASTEXITCODE -ne 0 -or $changes) { throw "Build changed the checkout: $changes" }
       - name: Pack development target
         if: github.event_name != 'push' || github.ref_type != 'tag'
         working-directory: nimi-app
@@ -180,6 +189,7 @@ jobs:
       artifact-metadata: write
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -196,9 +206,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+          submodules: recursive
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '>=24.24.0 <25.0.0'
+          check-latest: true
           package-manager-cache: false
       - run: corepack enable
       - working-directory: nimi-app
