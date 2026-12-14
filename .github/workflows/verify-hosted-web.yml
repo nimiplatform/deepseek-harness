@@ -1,11 +1,16 @@
 name: Verify hosted Web candidate
 
 on:
+  workflow_dispatch:
   push:
     branches: [nimi]
 
 permissions:
   contents: read
+
+concurrency:
+  group: verify-web-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   web:
@@ -29,6 +34,7 @@ jobs:
           check-latest: true
           package-manager-cache: false
       - run: corepack enable && pnpm install --frozen-lockfile
+      - run: pnpm exec nimi-app check --production
       - name: Build the DSH workspace and check Host and Client contracts
         working-directory: .
         run: |
@@ -37,6 +43,7 @@ jobs:
           pnpm run doc-sync
       - run: pnpm exec nimi-app test
       - name: Check the archive before tagging
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           export NIMI_WEB_VERSION="$(node -p "require('./package.json').version")"
