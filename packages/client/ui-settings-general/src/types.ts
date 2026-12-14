@@ -85,6 +85,8 @@ export interface NimiDesktopState {
 
 /** Nimi Home navigation targets opened via canonical Desktop Open intents. */
 export type NimiDesktopHomeSection = 'account' | 'apps' | 'integrations'
+
+/** Opens the account page or a specific model slot in the desktop Nimi Center. */
 export type NimiDesktopSettingsTarget = 'account' | 'main' | 'transcribe' | 'speech'
 
 /** One granted integration operation exposed in the Settings Integrations view. */
