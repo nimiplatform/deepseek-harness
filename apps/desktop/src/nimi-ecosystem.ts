@@ -5,6 +5,7 @@ import type { NimiElectronAppBusinessServices } from '@nimiplatform/kit/shell/el
 import type { NimiIntegrationCall, NimiIntegrationTarget, NimiAppActivityPutInput } from '@nimiplatform/sdk/app'
 import { extractNimiErrorFields } from '@nimiplatform/sdk/types'
 import type { NimiDesktopIntegrationTargetView } from './ipc.ts'
+import { NimiFileTransfers } from './nimi-file-transfer.ts'
 
 export const NIMI_DSH_SESSION_PROVIDER_ID = 'ai.nimi.dsh.sessions'
 
@@ -15,6 +16,8 @@ const DEFAULT_WORKER_RPC_TIMEOUT_MS = 30_000
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu
 
 export interface NimiWorkerIntegrationOperation {
+  readonly granted: boolean
+  readonly assetTransfer?: string
   readonly name: string
   readonly displayName?: string
   readonly description: string
@@ -82,7 +85,7 @@ export function projectIntegrationCatalogForUi(
   return result
 }
 
-/** Project granted targets (both read and write ops) with exact schemas for agent discovery & execution. */
+/** File offers are discoverable before approval. Other services retain the granted-only projection. */
 export function projectIntegrationCatalogForWorker(
   targets: readonly NimiIntegrationTarget[],
 ): NimiWorkerIntegrationTarget[] {
@@ -91,9 +94,11 @@ export function projectIntegrationCatalogForWorker(
     if (target.integrationId === NIMI_DSH_SESSION_PROVIDER_ID) continue
     const permitted = new Set(target.permittedOperations)
     const operations = target.operations
-      .filter(operation => permitted.has(operation.name))
+      .filter(operation => permitted.has(operation.name) || Boolean(operation.assetTransfer))
       .map(operation => ({
         name: operation.name,
+        granted: permitted.has(operation.name),
+        ...(operation.assetTransfer ? { assetTransfer: operation.assetTransfer } : {}),
         ...(operation.displayName ? { displayName: operation.displayName } : {}),
         description: operation.description,
         effect: operation.effect,
@@ -111,7 +116,7 @@ export function projectIntegrationCatalogForWorker(
       kind: target.kind,
       available: target.available,
       skill: typeof target.skill === 'string' ? target.skill : '',
-      permittedOperations: operations.map(op => op.name),
+      permittedOperations: operations.filter(op => op.granted).map(op => op.name),
       operations,
     })
   }
@@ -219,7 +224,7 @@ export function parseNimiHomeChatExport(sourceJson: string): ParsedNimiHomeChatE
   }
 }
 
-export type NimiEcosystemServices = Pick<NimiElectronAppBusinessServices, 'integration' | 'activity'>
+export type NimiEcosystemServices = Pick<NimiElectronAppBusinessServices, 'integration' | 'activity' | 'storage'>
 
 export interface NimiEcosystemBridge {
   receive(message: unknown): boolean
@@ -251,6 +256,7 @@ export function serveNimiEcosystem(
   child: ChildProcess,
   services: NimiEcosystemServices,
 ): NimiEcosystemBridge {
+  const files = new NimiFileTransfers(services)
   let closed = false
   const pendingWorkerRpc = new Map<string, {
     resolve: (value: unknown) => void
@@ -261,6 +267,7 @@ export function serveNimiEcosystem(
   function dispose(): void {
     if (closed) return
     closed = true
+    files.dispose()
     for (const entry of pendingWorkerRpc.values()) {
       entry.cleanup()
       entry.reject(new Error('Nimi Desktop Host disconnected.'))
@@ -379,10 +386,15 @@ export function serveNimiEcosystem(
         return true
       }
       // Never retry integration calls automatically; preserve uncertain/accepted receipts verbatim.
-      void services.integration.invoke({ targetRef, operation: opName, inputJson }).then(
-        call => reply(id, { call: projectIntegrationCall(call) }),
-        error => reply(id, { error: extractNimiErrorFields(error) }),
+      void files.invoke(targetRef, opName, inputJson, record.transfer).then(
+        ({ call, image }) => { reply(id, { call: projectIntegrationCall(call), image }) },
+        (error: unknown) => { reply(id, { error: extractNimiErrorFields(error) }) },
       )
+      return true
+    }
+
+    if (operation === 'integration-release-report' && typeof record.callId === 'string') {
+      void files.release(record.callId).then(() => { reply(id, {}) })
       return true
     }
 
@@ -392,9 +404,9 @@ export function serveNimiEcosystem(
         reply(id, { error: { reasonCode: 'NIMI_INTEGRATION_CALL_ID_INVALID', message: 'callId is required.' } })
         return true
       }
-      void services.integration.getCall({ callId }).then(
-        call => reply(id, { call: projectIntegrationCall(call) }),
-        error => reply(id, { error: extractNimiErrorFields(error) }),
+      void services.integration.getCall({ callId }).then(call => files.observe(call)).then(
+        ({ call, image }) => { reply(id, { call: projectIntegrationCall(call), image }) },
+        (error: unknown) => { reply(id, { error: extractNimiErrorFields(error) }) },
       )
       return true
     }

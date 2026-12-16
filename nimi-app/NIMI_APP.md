@@ -25,6 +25,12 @@ Enable **Voice input** or **Read aloud** in desktop Plugins and configure the co
 
 Use **Settings → Integrations** to inspect granted services. External services use their own accounts and permissions. To continue an exported Nimi Home conversation, import it in the desktop account settings. Importing the same export again reopens the existing session.
 
+## Compare files with another app
+
+Ask which Nimi apps can check your files. Grant the chosen app’s send and review operations to Nimi DSH in **Nimi Home → Integrations**. Attach one or two files to your desktop message and specify the order. Verify the recipient, filename and size on each approval, then check the order before accepting the report. Your selected app receives the file copies. The assistant receives the attachment descriptions and the review summary.
+
+Open the returned PNG in the conversation or find it in the workspace. If access changes or a result is uncertain, check the receipt before sending again. After restarting or changing workspaces, attach the files again for a new review.
+
 ## Your data and help
 
 Workspaces and session history are stored on the PC and separated by Nimi account. File and terminal tools run with your desktop user's permissions. Prompts, relevant tool results, and audio reach the local or cloud model you select. Upstream product telemetry is disabled.

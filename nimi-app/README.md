@@ -21,6 +21,8 @@ The composer selects a model for a conversation. When you adopt a change, the wo
 
 Signing out closes the account’s workspace and previews and stops its worker. Reopening the registration restores the signed-in account’s saved history. Workspace files remain in the selected project directory.
 
+The Nimi ecosystem plugin can discover file operations before authorization. It reads the advertised schemas and file directions. For a review the worker resolves a 1-based index into the current session’s latest batch of verbatim file attachments. The desktop validates the approved copy and allocates an app asset. A returned report is saved as a new PNG inside the same workspace. Receipts and temporary references expire with the live session or the provider’s deadline. Use the existing integration tools for discovery, invocation and receipt checks.
+
 ## Verification and packaging
 
 After changing the manifest, run `pnpm exec nimi-app sync`, `pnpm exec nimi-app check --production` and `pnpm exec nimi-app check --storefront --production`. Run `pnpm run test:app` for the desktop adapter and `pnpm run build:web:release` for the Web companion.

@@ -1,4 +1,6 @@
 import { ChildProcess } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { NimiFileTransfers } from '../src/nimi-file-transfer.ts'
 import { describe, expect, it, vi } from 'vitest'
 import {
   installNimiActivityOpenHandler,
@@ -85,6 +87,89 @@ const sampleCatalog = [
 ] as const
 
 describe('Nimi ecosystem host bridge', () => {
+  it('discovers the direction of ungranted file operations without listing unrelated private actions', () => {
+    const target = sampleCatalog[1]
+    const operations = [
+      ...target.operations,
+      {
+        ...target.operations[1],
+        name: 'drawing.v1.stage',
+        assetTransfer: 'to-provider',
+      },
+    ]
+    const catalog = [{ ...target, operations, permittedOperations: [] }]
+    expect(projectIntegrationCatalogForUi(catalog)).toEqual([])
+    const offers = projectIntegrationCatalogForWorker(catalog)
+    expect(offers[0]?.permittedOperations).toEqual([])
+    expect(offers[0]?.operations).toMatchObject([
+      { name: 'drawing.v1.stage', granted: false, assetTransfer: 'to-provider' },
+    ])
+  })
+
+  it('binds the managed asset to the call and checks bytes before releasing the temporary copy', async () => {
+    const input = Buffer.from('a,b')
+    const image = Buffer.from('89504e470d0a1a0a', 'hex')
+    const sha = (bytes: Buffer) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+    const write = vi.fn(async () => ({ sizeBytes: input.length, sha256: sha(input) }))
+    const remove = vi.fn(async () => true)
+    const read = vi.fn(async () => ({
+      asset: { mediaType: 'image/png', sizeBytes: image.length, sha256: sha(image) },
+      body: [image.subarray(0, 3), image.subarray(3)],
+    }))
+    const call = {
+      callId: 'first',
+      targetRef: 'drawing',
+      operation: 'drawing.v1.stage',
+      status: 'accepted' as const,
+      resultJson: '{}',
+      errorCode: '',
+      consumerDisplayName: 'DSH',
+      targetDisplayName: 'Drawing',
+      accountLabel: '',
+      createdAt: null,
+      updatedAt: null,
+    }
+    const invoke = vi.fn(async ({ operation }: { operation: string; asset?: { relativePath: string } }) => ({
+      ...call,
+      operation,
+      callId: operation === call.operation ? 'first' : 'second',
+    }))
+    const transfers = new NimiFileTransfers({
+      storage: { assets: { write, read, remove } },
+      integration: { invoke },
+    } as never)
+    const selected = {
+      direction: 'to-provider',
+      data: input.toString('base64'),
+      mediaType: 'text/csv',
+      sha256: sha(input),
+    }
+    await expect(
+      transfers.invoke(call.targetRef, call.operation, '{}', { ...selected, sha256: 'changed' }),
+    ).rejects.toThrow('integrity')
+    expect(invoke).not.toHaveBeenCalled()
+    await transfers.invoke(call.targetRef, call.operation, '{}', selected)
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject({
+      asset: { source: { mediaType: 'text/csv', sizeBytes: 3, sha256: sha(input) } },
+    })
+    expect(remove).not.toHaveBeenCalled()
+    await transfers.observe({ ...call, status: 'completed' })
+    expect(remove).toHaveBeenCalledOnce()
+    const receive = 'drawing.v1.review'
+    await transfers.invoke(call.targetRef, receive, '{}', { direction: 'to-consumer', relativePath: 'foreign' })
+    const dest = invoke.mock.calls[1]?.[0].asset?.relativePath
+    expect(dest).toMatch(/^integration-files\//u)
+    const completed = { ...call, operation: receive, callId: 'second', status: 'completed' as const }
+    await expect(transfers.observe({ ...completed, targetRef: 'other' })).rejects.toThrow('mismatch')
+    expect(read).not.toHaveBeenCalled()
+    expect((await transfers.observe(completed)).image).toBe(image.toString('base64'))
+    expect(read).toHaveBeenCalledWith({ relativePath: dest })
+    await transfers.release('second')
+    expect(remove).toHaveBeenCalledWith(dest)
+    expect(invoke).toHaveBeenCalledTimes(2)
+    transfers.dispose()
+  })
+
   it('excludes own ai.nimi.dsh.sessions target and preserves both read and write permitted operations', () => {
     const uiTargets = projectIntegrationCatalogForUi(sampleCatalog as never)
     expect(uiTargets).toHaveLength(1)

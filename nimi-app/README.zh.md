@@ -21,6 +21,8 @@ kind: package-reference
 
 退出账号会关闭该账号的工作区和文件预览，并停止工作进程。重新打开同一开发注册后，应用恢复当前登录账号的历史记录。工作文件保留在选定的项目目录。
 
+Nimi 集成插件能在授权前发现文件操作，读取公开的参数定义和文件传递方向。检查文件时，工作进程按从 1 开始的序号，选择当前会话最近一批文件附件中的原始副本。桌面宿主校验获准的副本并分配应用资产。返回的报告以新 PNG 文件保存在同一工作区。回执和临时引用受当前会话生命周期及提供方有效期限制。发现、调用和查询回执沿用现有集成工具。
+
 ## 验证与打包
 
 变更清单后依次运行 `pnpm exec nimi-app sync`、`pnpm exec nimi-app check --production` 和 `pnpm exec nimi-app check --storefront --production`。用 `pnpm run test:app` 验证桌面适配，用 `pnpm run build:web:release` 构建网页端。

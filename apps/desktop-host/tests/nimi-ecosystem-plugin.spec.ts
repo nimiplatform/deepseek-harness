@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,6 +10,7 @@ import {
   installNimiEcosystemPlugin,
   resolveContainedWorkspacePath,
   type NimiEcosystemClient,
+  type NimiWorkerIntegrationTarget,
 } from '../src/nimi-ecosystem-plugin.ts'
 
 interface TestTool {
@@ -216,8 +218,14 @@ describe('Nimi worker ecosystem plugin', () => {
             skill: 'Send and read Feishu messages',
             available: true,
             operations: [
-              { name: 'chat.read', displayName: 'Read chat', description: 'Read messages', effect: 'read', retryPolicy: 'safe', supportsCancel: false, inputSchemaJson: '{}', outputSchemaJson: '{}' },
-              { name: 'chat.send', displayName: 'Send chat', description: 'Send message', effect: 'write', retryPolicy: 'none', supportsCancel: false, inputSchemaJson: '{}', outputSchemaJson: '{}' },
+              {
+                name: 'chat.read', granted: true, displayName: 'Read chat', description: 'Read messages',
+                effect: 'read', retryPolicy: 'safe', supportsCancel: false, inputSchemaJson: '{}', outputSchemaJson: '{}',
+              },
+              {
+                name: 'chat.send', granted: true, displayName: 'Send chat', description: 'Send message',
+                effect: 'write', retryPolicy: 'none', supportsCancel: false, inputSchemaJson: '{}', outputSchemaJson: '{}',
+              },
             ],
           },
         ]),
@@ -458,6 +466,7 @@ describe('Nimi worker ecosystem plugin', () => {
           operations: [
             {
               name: 'notes_read',
+              granted: true,
               displayName: 'Read workspace notes',
               description: 'Read notes',
               effect: 'read' as const,
@@ -496,5 +505,277 @@ describe('Nimi worker ecosystem plugin', () => {
       resultJson: JSON.stringify({ notes: [{ id: 'note-1', text: 'ok' }] }),
     })
     plugin.dispose()
+  })
+})
+
+describe('Nimi review file sessions', () => {
+  const stage = 'archive.preview.v1.stage'
+  const review = 'archive.preview.v1.review'
+  const file = Buffer.from('example')
+  const sample = {
+    name: 'copy.zip',
+    bytes: file.length,
+    attachmentId: 'sha256:' + createHash('sha256').update(file).digest('hex'),
+  }
+  function provider(ref: string, granted = true): NimiWorkerIntegrationTarget {
+    const text = { type: 'string' }
+    const operation = (name: string, input: object, output: object) => ({
+      name,
+      description: 'Check',
+      granted,
+      effect: 'write' as const,
+      supportsCancel: false,
+      assetTransfer: name === stage ? 'to-provider' : 'to-consumer',
+      inputSchemaJson: JSON.stringify({ properties: input }),
+      outputSchemaJson: JSON.stringify({ properties: output }),
+      retryPolicy: 'none' as const,
+    })
+    return {
+      integrationId: 'archive.preview.v1',
+      displayName: 'Desk ' + ref,
+      available: true,
+      targetRef: ref,
+      operations: [
+        operation(stage, { inputType: { const: 'archive' } }, { inputRef: text, expiresAt: text }),
+        operation(
+          review,
+          { inputs: { uniqueItems: true, maxItems: 2 } },
+          { summary: text, findings: { type: 'array' } },
+        ),
+      ],
+    }
+  }
+
+  async function fixture(workspace: string) {
+    const signal = new AbortController().signal
+    const targets = [provider('x'), provider('y')]
+    const png = Buffer.from('local report')
+    let sequence = 0
+    const invoke = vi.fn<NimiEcosystemClient['invokeIntegration']>(async (req) => {
+      const callId = `call-${++sequence}`
+      const meta = { targetRef: req.targetRef, operation: req.operation, callId }
+      if (req.operation === stage)
+        return {
+          ...meta,
+          status: 'completed',
+          resultJson: JSON.stringify({
+            inputRef: `ref-${sequence}`,
+            expiresAt: new Date(Date.now() + 60000).toISOString(),
+          }),
+        }
+      return { ...meta, status: 'unconfirmed', uncertainEffect: true }
+    })
+    const getIntegrationCall = vi.fn<NimiEcosystemClient['getIntegrationCall']>(async callId => ({
+      callId,
+      operation: review,
+      targetRef: 'x',
+      status: 'completed' as const,
+      resultJson: JSON.stringify({
+        method: 'poses',
+        summary: 'two checks',
+        findings: [{ inputRef: 'ref-1' }, { inputRef: 'ref-1' }],
+      }),
+      image: png.toString('base64'),
+    }))
+    const releaseReport = vi.fn(async () => {})
+    const client: NimiEcosystemClient = {
+      listIntegrations: async () => targets,
+      invokeIntegration: invoke,
+      getIntegrationCall,
+      releaseReport,
+      cancelIntegrationCall: vi.fn(),
+      putActivity: vi.fn(),
+      transcribeAudio: vi.fn(),
+    }
+    const { ctx, tool, listeners } = createFakeContext({
+      sessions: { get: () => ({ header: { cwd: workspace } }) },
+      attachments: {
+        async *readFileStream() {
+          yield file
+        },
+      },
+    })
+    const plugin = installNimiEcosystemPlugin(ctx, { client, homeDir: tmpdir(), attachProcessRpc: false })
+    const agent = { id: SessionId('one') }
+    const select = (...names: string[]) =>
+      listeners.get('session/event')![0]!(agent, {
+        type: 'user/message',
+        data: {
+          source: { kind: 'user' },
+          content: names.map(name => ({ type: 'file', attachment: { ...sample, name } })),
+        },
+      })
+    const find = (args: { query?: string } = {}) => tool('find_nimi_integrations').execute(args, { signal, agent })
+    const stageArgs = { targetRef: 'x', operation: stage, attachmentIndex: 1, arguments: { inputType: 'archive' } }
+    const reviewArgs = { targetRef: 'x', operation: review, arguments: { inputs: ['ref-1'] } }
+    const prepare = async (args: object, owner = agent) => {
+      const exec = {
+        callId: `decision-${sequence}`,
+        agent: owner,
+        name: 'invoke_nimi_integration',
+        arguments: args,
+        signal,
+      }
+      const approval = await listeners.get('tools/pre-execute')![0]!(exec, async () => ({ kind: 'allow' }))
+      return { approval, run: () => tool(exec.name).execute(args, exec) }
+    }
+    await select(sample.name)
+    return {
+      signal,
+      plugin,
+      targets,
+      getIntegrationCall,
+      releaseReport,
+      agent,
+      find,
+      prepare,
+      invoke,
+      select,
+      stageArgs,
+      reviewArgs,
+      png,
+      tool,
+    }
+  }
+
+  it('replays a file turn through registered hooks, showing only approved labels and saving a late report once', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-public-review-'))
+    const f = await fixture(workspace)
+    try {
+      expect(await f.find()).toMatchObject({ attachments: [{ attachmentIndex: 1, name: 'copy.zip', bytes: 7 }] })
+      const send = await f.prepare(f.stageArgs)
+      expect(send.approval).toMatchObject({ kind: 'ask' })
+      expect(send.approval).toHaveProperty('displayReason.en', expect.stringContaining('copy.zip'))
+      const staged = await send.run()
+      expect(JSON.stringify(staged)).not.toContain(file.toString('base64'))
+      expect(f.invoke.mock.calls[0]?.[0].transfer).toMatchObject({
+        mediaType: 'application/zip',
+        data: file.toString('base64'),
+      })
+      await expect(send.run()).rejects.toThrow('approve')
+      const receive = await f.prepare(f.reviewArgs)
+      expect(receive.approval).toMatchObject({ kind: 'ask' })
+      expect(receive.approval).toHaveProperty('displayReason.zh', expect.stringContaining('A · #1'))
+      const pending = await receive.run()
+      expect(pending).toMatchObject({ status: 'unconfirmed', callId: 'call-2' })
+      const check = f.tool('check_nimi_integration_receipt')
+      await expect(
+        check.execute({ callId: 'call-2' }, { signal: f.signal, agent: { id: SessionId('two') } }),
+      ).rejects.toThrow('session')
+      expect(f.getIntegrationCall).not.toHaveBeenCalled()
+      const observed = await check.execute({ callId: 'call-2' }, { signal: f.signal, agent: f.agent })
+      const repeated = await check.execute({ callId: 'call-2' }, { signal: f.signal, agent: f.agent })
+      expect(repeated).toEqual(observed)
+      const files = await readdir(workspace)
+      expect(files).toHaveLength(1)
+      expect(observed).toMatchObject({ status: 'completed', savedFile: files[0] })
+      expect(JSON.stringify(observed)).not.toContain(f.png.toString('base64'))
+      expect(await readFile(join(workspace, files[0]!))).toEqual(f.png)
+      expect(f.releaseReport).toHaveBeenCalledOnce()
+      expect(f.invoke).toHaveBeenCalledTimes(2)
+    } finally {
+      f.plugin.dispose()
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('rediscovers a new grant without reattaching files and preserves the chosen A/B order', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-review-order-'))
+    const f = await fixture(workspace)
+    try {
+      // Desktop session trace: discover, wait for Home, query the family, stage twice, review.
+      // Change the family and reverse the baseline to catch dependence on the original provider or upload order.
+      await f.select('new.zip', 'old.zip')
+      f.targets[0] = provider('x', false)
+      expect(await f.find()).toMatchObject({ targets: [{ operations: [{ granted: false }, { granted: false }] }, {}] })
+      expect(f.invoke).not.toHaveBeenCalled()
+      f.targets[0] = provider('x')
+      expect(await f.find({ query: 'archive.preview.v1' })).toMatchObject({
+        targets: [{ operations: [{ granted: true }, { granted: true }] }, {}],
+        attachments: [{ name: 'new.zip' }, { name: 'old.zip' }],
+      })
+      await (await f.prepare(f.stageArgs)).run()
+      await (await f.prepare({ ...f.stageArgs, attachmentIndex: 2 })).run()
+      const args = { ...f.reviewArgs, arguments: { inputs: ['ref-2', 'ref-1'] } }
+      const compare = await f.prepare(args)
+      expect(compare.approval).toMatchInlineSnapshot(`
+        {
+          "displayReason": {
+            "en": "Desk x · archive.preview.v1.review
+        Review and save the PNG in the session workspace
+        A · #2 "old.zip" (7 B, sha256:50d858e0)
+        B · #1 "new.zip" (7 B, sha256:50d858e0)",
+            "zh": "Desk x · archive.preview.v1.review
+        按以下顺序检查，保存 PNG 到当前工作区
+        A · #2 "old.zip" (7 B, sha256:50d858e0)
+        B · #1 "new.zip" (7 B, sha256:50d858e0)",
+          },
+          "kind": "ask",
+          "reason": "Desk x · archive.preview.v1.review
+        Review and save the PNG in the session workspace
+        A · #2 "old.zip" (7 B, sha256:50d858e0)
+        B · #1 "new.zip" (7 B, sha256:50d858e0)",
+        }
+      `)
+      const sent = await compare.run()
+      expect(sent).toMatchObject({ status: 'unconfirmed', callId: 'call-3' })
+      expect(f.invoke.mock.calls[2]?.[0]).toEqual({
+        targetRef: 'x',
+        operation: review,
+        inputJson: '{"inputs":["ref-2","ref-1"]}',
+        transfer: { direction: 'to-consumer' },
+      })
+    } finally {
+      f.plugin.dispose()
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('blocks changed attachments, revoked access, another target or session, and foreign findings', async () => {
+    const workspace = await mkdtemp(join(tmpdir(), 'dsh-revocation-'))
+    const f = await fixture(workspace)
+    try {
+      f.targets[0] = provider('x', false)
+      expect(await f.find()).toMatchObject({
+        targets: [{ operations: [{ granted: false }, { granted: false }] }, {}],
+      })
+      expect((await f.prepare(f.stageArgs)).approval).toMatchObject({ kind: 'deny' })
+      f.targets[0] = provider('x')
+      await f.find()
+      const stale = await f.prepare(f.stageArgs)
+      f.targets[0] = provider('x', false)
+      await expect(stale.run()).rejects.toThrow('authorize')
+      f.targets[0] = provider('x')
+      const previous = await f.prepare(f.stageArgs)
+      await f.select('different.zip')
+      await expect(previous.run()).rejects.toThrow('changed')
+      expect(f.invoke).not.toHaveBeenCalled()
+      await (await f.prepare(f.stageArgs)).run()
+      expect((await f.prepare({ ...f.reviewArgs, targetRef: 'y' })).approval).toMatchObject({ kind: 'deny' })
+      expect((await f.prepare(f.reviewArgs, { id: SessionId('other') })).approval).toMatchObject({ kind: 'deny' })
+      const request = await f.prepare(f.reviewArgs)
+      await request.run()
+      f.getIntegrationCall.mockResolvedValueOnce({
+        callId: 'call-2',
+        operation: review,
+        targetRef: 'x',
+        status: 'completed',
+        image: f.png.toString('base64'),
+        resultJson: JSON.stringify({
+          method: 'poses',
+          summary: 'bad',
+          findings: [{ inputRef: 'ref-1' }, { inputRef: 'foreign' }],
+        }),
+      })
+      await expect(
+        f
+          .tool('check_nimi_integration_receipt')
+          .execute({ callId: 'call-2' }, { signal: f.signal, agent: f.agent }),
+      ).rejects.toThrow('match')
+      expect(await readdir(workspace)).toEqual([])
+    } finally {
+      f.plugin.dispose()
+      await rm(workspace, { recursive: true, force: true })
+    }
   })
 })
