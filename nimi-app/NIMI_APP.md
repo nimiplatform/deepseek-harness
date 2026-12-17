@@ -27,6 +27,8 @@ Use **Settings → Integrations** to inspect granted services. External services
 
 ## Compare files with another app
 
+Approve sending desktop attachments on the PC. The browser companion cannot approve sending those copies.
+
 Ask which Nimi apps can check your files. Grant the chosen app’s send and review operations to Nimi DSH in **Nimi Home → Integrations**. Attach one or two files to your desktop message and specify the order. Verify the recipient, filename and size on each approval, then check the order before accepting the report. Your selected app receives the file copies. The assistant receives the attachment descriptions and the review summary.
 
 Open the returned PNG in the conversation or find it in the workspace. If access changes or a result is uncertain, check the receipt before sending again. After restarting or changing workspaces, attach the files again for a new review.

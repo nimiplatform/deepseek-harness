@@ -332,6 +332,13 @@ describe('Nimi worker ecosystem plugin', () => {
     await preExec({ callId: 'tc-9', name: 'bash', arguments: { command: 'ls -la' } }, async () => ({ kind: 'allow' }))
 
     const approvalHandler = listeners.get('approval/request')![0]!
+    const transfer = { agent: { id: SessionId('live-1'), inject }, toolName: 'invoke_nimi_integration', callId: 'file-1' }
+    await preExec({ callId: 'file-1', name: transfer.toolName, arguments: { attachmentIndex: 1 } }, async () => ({ kind: 'allow' }))
+    await expect(approvalHandler(transfer, async () => {
+      await expect(plugin.handleWorkerRpc('remote.session.reviewDecision', { sessionId: 'live-1' }))
+        .resolves.toMatchObject({ state: 'none' })
+      return 'rejected'
+    })).resolves.toBe('rejected')
     const approvalPromise = approvalHandler({
       agent: { id: SessionId('live-1'), inject },
       toolName: 'bash',

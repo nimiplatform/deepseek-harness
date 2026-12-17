@@ -1114,6 +1114,14 @@ export function installNimiEcosystemPlugin(
     const sessionId = String(req.agent.id)
     const callKey = req.callId ? String(req.callId) : undefined
     const captured = callKey ? recentCallArgs.get(callKey) : undefined
+    // A desktop attachment is shared only through the local approval card.
+    // Without the original call we cannot safely offer an integration approval remotely.
+    if (req.toolName === 'invoke_nimi_integration') {
+      const args = captured?.args
+      if (captured?.name !== req.toolName || !args || typeof args !== 'object' || 'attachmentIndex' in args) {
+        return next()
+      }
+    }
     const taskId = callKey ?? randomUUID()
     const revision = decisionRevisionCounter++
     const argumentsJson = safeJsonStringify(captured?.args ?? {}, MAX_ARGUMENTS_JSON_CHARS).text
