@@ -13,6 +13,7 @@ import {
 type SavedInputReceipt = {
   readonly requestId: string;
   readonly digest: string;
+  readonly accepted?: boolean;
   readonly settled?: boolean;
 };
 
@@ -116,6 +117,7 @@ function loadSavedReceipt(key: string): SavedInputReceipt | null {
       return {
         requestId: parsed.requestId,
         digest: parsed.digest,
+        accepted: parsed.accepted === true,
         settled: parsed.settled === true,
       };
     }
@@ -136,9 +138,11 @@ function storeSavedReceipt(key: string, receipt: SavedInputReceipt): void {
 export function RemoteCompanionApp({
   connected,
   language,
+  client,
 }: {
   readonly connected: boolean;
   readonly language: RemoteLocale;
+  readonly client?: RemoteHarnessClient;
 }) {
   const t = useCallback((key: string) => COPY[language][key] ?? key, [language]);
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +150,8 @@ export function RemoteCompanionApp({
 
   const [sessions, setSessions] = useState<readonly RemoteSessionSummary[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sessionListVerified, setSessionListVerified] = useState(false);
+  const [creatingSession, setCreatingSession] = useState(false);
   const [entries, setEntries] = useState<readonly RemoteHistoryEntry[]>([]);
   const [progress, setProgress] = useState<RemoteProgressSnapshot | null>(null);
   const [decision, setDecision] = useState<RemoteDecisionReview>({ state: 'none' });
@@ -157,14 +163,24 @@ export function RemoteCompanionApp({
   const promptText = drafts[draftKey] ?? '';
   const setPromptText = (value: string) => setDrafts(previous => ({ ...previous, [draftKey]: value }));
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [activeRequestId, setActiveRequestId] = useState<string | null>(null);
   const [receiptKey, setReceiptKey] = useState<string | null>(null);
   const [savedReceipt, setSavedReceipt] = useState<SavedInputReceipt | null>(null);
   const [failedText, setFailedText] = useState<string | null>(null);
   const savedReceiptRef = useRef<SavedInputReceipt | null>(null);
   const receiptKeyRef = useRef<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  const draftsRef = useRef<Record<string, string>>(drafts);
+  const lastSessionIdRef = useRef<string | null>(null);
+  const sendingRef = useRef(false);
+  const stoppingRef = useRef(false);
+  const creatingSessionRef = useRef(false);
+  const pendingCreateRequestIdRef = useRef<string | null>(null);
   savedReceiptRef.current = savedReceipt;
   receiptKeyRef.current = receiptKey;
+  selectedIdRef.current = selectedId;
+  draftsRef.current = drafts;
 
   const [filesOpen, setFilesOpen] = useState(false);
   const [folder, setFolder] = useState('');
@@ -173,68 +189,102 @@ export function RemoteCompanionApp({
   const [mobileShowSidebar, setMobileShowSidebar] = useState(false);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  const harness = useMemo(() => new RemoteHarnessClient(), []);
+  const harness = useMemo(() => client ?? new RemoteHarnessClient(), [client]);
 
-  const refreshSessions = useCallback(async () => {
+  const refreshSessions = useCallback(async (signal?: AbortSignal) => {
     if (!connected) return;
     try {
-      const res = await harness.listSessions();
+      const res = await harness.listSessions(undefined, signal);
+      if (signal?.aborted) return;
       setError(null);
       setSessions(res.sessions);
       setSelectedId(prev => (res.sessions.some(item => item.id === prev) ? prev : res.sessions[0]?.id ?? null));
+      setSessionListVerified(true);
     } catch (err) {
+      if (signal?.aborted) return;
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [connected, harness]);
 
-  const refreshHistory = useCallback(async (sessionId: string) => {
+  const refreshHistory = useCallback(async (sessionId: string, signal?: AbortSignal) => {
     if (!connected) return;
     try {
-      const res = await harness.getHistory(sessionId);
+      const res = await harness.getHistory(sessionId, undefined, 50, signal);
+      if (signal?.aborted || selectedIdRef.current !== sessionId) return;
       setEntries(res.entries);
     } catch (err) {
+      if (signal?.aborted || selectedIdRef.current !== sessionId) return;
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [connected, harness]);
 
-  const refreshDecision = useCallback(async (sessionId: string) => {
+  const refreshDecision = useCallback(async (sessionId: string, signal?: AbortSignal) => {
     if (!connected) return;
     try {
-      const review = await harness.reviewDecision(sessionId);
+      const review = await harness.reviewDecision(sessionId, signal);
+      if (signal?.aborted || selectedIdRef.current !== sessionId) return;
       setDecision(review);
     } catch {
       // Non-fatal while polling.
     }
   }, [connected, harness]);
 
-  const refreshFiles = useCallback(async (sessionId: string, nextFolder: string) => {
+  const refreshFiles = useCallback(async (sessionId: string, nextFolder: string, signal?: AbortSignal) => {
     if (!connected) return;
     try {
-      const res = await harness.listFiles(sessionId, nextFolder || undefined);
+      const res = await harness.listFiles(sessionId, nextFolder || undefined, undefined, signal);
+      if (signal?.aborted || selectedIdRef.current !== sessionId) return;
       setFiles(res.items);
     } catch (err) {
+      if (signal?.aborted || selectedIdRef.current !== sessionId) return;
       setError(err instanceof Error ? err.message : String(err));
     }
   }, [connected, harness]);
 
   useEffect(() => {
-    if (connected) void refreshSessions();
+    if (!connected) {
+      setSessionListVerified(false);
+      return;
+    }
+    const abort = new AbortController();
+    void refreshSessions(abort.signal);
+    return () => { abort.abort(); };
   }, [connected, refreshSessions]);
 
   useEffect(() => {
-    if (!connected || !selectedId) return;
-    const abort = new AbortController();
-    const { signal } = abort;
+    if (lastSessionIdRef.current === selectedId) return;
+    lastSessionIdRef.current = selectedId;
+    setEntries([]);
     setProgress(null);
     setDecision({ state: 'none' });
     setFolder('');
+    setFiles([]);
     setActiveRequestId(null);
     setSavedReceipt(null);
     setReceiptKey(null);
     setFailedText(null);
-    void refreshHistory(selectedId);
-    void refreshDecision(selectedId);
-    if (filesOpen) void refreshFiles(selectedId, '');
+    setStopping(false);
+    stoppingRef.current = false;
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!connected || !sessionListVerified || !selectedId || !filesOpen) return;
+    const abort = new AbortController();
+    void refreshFiles(selectedId, folder, abort.signal);
+    return () => { abort.abort(); };
+  }, [connected, sessionListVerified, selectedId, filesOpen, folder, refreshFiles]);
+
+  useEffect(() => {
+    if (!connected || !sessionListVerified || !selectedId) return;
+    const abort = new AbortController();
+    const { signal } = abort;
+    setProgress(null);
+    setDecision({ state: 'none' });
+    setActiveRequestId(null);
+    setStopping(false);
+    stoppingRef.current = false;
+    void refreshHistory(selectedId, signal);
+    void refreshDecision(selectedId, signal);
 
     void (async () => {
       try {
@@ -248,13 +298,35 @@ export function RemoteCompanionApp({
             const status = await harness.inputStatus(selectedId, stored.requestId, signal);
             if (signal.aborted) return;
             if (status.status === 'queued' || status.status === 'placed') {
+              const acceptedReceipt: SavedInputReceipt = { ...stored, accepted: true, settled: false };
+              setSavedReceipt(acceptedReceipt);
+              storeSavedReceipt(key, acceptedReceipt);
               setActiveRequestId(stored.requestId);
+              setFailedText(null);
+              const currentDraft = (draftsRef.current[selectedId] ?? '').trim();
+              if (currentDraft && await sha256Text(currentDraft) === stored.digest && !signal.aborted) {
+                setDrafts(previous => ({ ...previous, [selectedId]: '' }));
+              }
             } else if (status.status === 'done' || status.status === 'unanswered') {
               await harness.readAnswer(selectedId, stored.requestId, signal).catch(() => undefined);
-              const settledReceipt: SavedInputReceipt = { ...stored, settled: true };
+              if (signal.aborted) return;
+              const settledReceipt: SavedInputReceipt = { ...stored, accepted: true, settled: true };
               setSavedReceipt(settledReceipt);
               storeSavedReceipt(key, settledReceipt);
-              void refreshHistory(selectedId);
+              setActiveRequestId(null);
+              setFailedText(null);
+              const currentDraft = (draftsRef.current[selectedId] ?? '').trim();
+              if (currentDraft && await sha256Text(currentDraft) === stored.digest && !signal.aborted) {
+                setDrafts(previous => ({ ...previous, [selectedId]: '' }));
+              }
+              void refreshHistory(selectedId, signal);
+            } else if (status.status === 'not-found') {
+              setActiveRequestId(null);
+              if (stored.accepted) {
+                const settledReceipt: SavedInputReceipt = { ...stored, settled: true };
+                setSavedReceipt(settledReceipt);
+                storeSavedReceipt(key, settledReceipt);
+              }
             }
           } catch {
             // Non-fatal while reconnecting.
@@ -267,27 +339,30 @@ export function RemoteCompanionApp({
 
     let lastStage: RemoteProgressSnapshot['stage'] | null = null;
     const off = harness.subscribeProgress(selectedId, (snap) => {
+      if (signal.aborted) return;
       setProgress(snap);
       if (snap.hasPendingDecision || snap.stage === 'waiting') {
-        void refreshDecision(selectedId);
+        void refreshDecision(selectedId, signal);
       } else if (lastStage === 'waiting') {
         setDecision({ state: 'none' });
       }
-      if (
-        (snap.stage === 'done' || snap.stage === 'unanswered' || snap.stage === 'idle')
-        && lastStage !== null
-        && lastStage !== snap.stage
-      ) {
+      const isTerminal = snap.stage === 'done' || snap.stage === 'unanswered' || snap.stage === 'idle';
+      const transitionedToTerminal = isTerminal && lastStage !== null && lastStage !== snap.stage;
+      const currentReceipt = savedReceiptRef.current;
+      const currentKey = receiptKeyRef.current;
+      if (transitionedToTerminal || (isTerminal && currentReceipt?.accepted && !currentReceipt.settled)) {
         setActiveRequestId(null);
-        const currentReceipt = savedReceiptRef.current;
-        const currentKey = receiptKeyRef.current;
+        setStopping(false);
+        stoppingRef.current = false;
         if (currentReceipt && !currentReceipt.settled && currentKey) {
-          const settledReceipt: SavedInputReceipt = { ...currentReceipt, settled: true };
+          const settledReceipt: SavedInputReceipt = { ...currentReceipt, accepted: true, settled: true };
           setSavedReceipt(settledReceipt);
           storeSavedReceipt(currentKey, settledReceipt);
         }
-        void refreshHistory(selectedId);
-        void refreshSessions();
+        if (transitionedToTerminal) {
+          void refreshHistory(selectedId, signal);
+          void refreshSessions(signal);
+        }
       }
       lastStage = snap.stage;
     }, signal);
@@ -296,60 +371,100 @@ export function RemoteCompanionApp({
       abort.abort();
       off();
     };
-  }, [connected, harness, selectedId, filesOpen, refreshHistory, refreshDecision, refreshFiles, refreshSessions]);
+  }, [connected, sessionListVerified, harness, selectedId, refreshHistory, refreshDecision, refreshSessions]);
 
   const handleCreateSession = async () => {
-    if (!connected) return;
+    if (!connected || creatingSessionRef.current) return;
+    creatingSessionRef.current = true;
+    setCreatingSession(true);
     setError(null);
+    const requestId = pendingCreateRequestIdRef.current ?? randomUuid();
+    pendingCreateRequestIdRef.current = requestId;
     try {
-      const created = await harness.createSession();
+      const created = await harness.createSession({ requestId });
+      pendingCreateRequestIdRef.current = null;
       await refreshSessions();
       setSelectedId(created.id);
       setEntries([]);
       setMobileShowSidebar(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      creatingSessionRef.current = false;
+      setCreatingSession(false);
     }
   };
 
   const handleSubmit = async (isRetry = false) => {
-    if (!connected || !selectedId || sending) return;
-    const text = isRetry && failedText ? failedText : promptText.trim();
+    if (!connected || !sessionListVerified || !selectedId || sendingRef.current) return;
+    const targetSessionId = selectedId;
+    const text = isRetry && failedText ? failedText : (draftsRef.current[targetSessionId] ?? '').trim();
     if (!text) return;
+    sendingRef.current = true;
     setSending(true);
     setError(null);
     try {
-      const key = receiptKey ?? `nimi-dsh-remote-input-${await sha256Text(selectedId)}`;
-      if (!receiptKey) setReceiptKey(key);
+      const key = receiptKeyRef.current ?? `nimi-dsh-remote-input-${await sha256Text(targetSessionId)}`;
+      if (!receiptKeyRef.current && selectedIdRef.current === targetSessionId) setReceiptKey(key);
       const digest = await sha256Text(text);
-      let receipt = savedReceipt;
-      if (!receipt || receipt.settled || receipt.digest !== digest) {
-        receipt = { requestId: randomUuid(), digest, settled: false };
+      let receipt = savedReceiptRef.current;
+      if (!receipt || receipt.accepted || receipt.settled || receipt.digest !== digest) {
+        receipt = { requestId: randomUuid(), digest, accepted: false, settled: false };
         storeSavedReceipt(key, receipt);
-        setSavedReceipt(receipt);
+        if (selectedIdRef.current === targetSessionId) setSavedReceipt(receipt);
       }
-      const res = await harness.submitPrompt(selectedId, text, receipt.requestId);
+      const res = await harness.submitPrompt(targetSessionId, text, receipt.requestId);
       if (res.requestId !== receipt.requestId) {
         throw new Error('Desktop returned a different input receipt.');
       }
-      setActiveRequestId(res.requestId);
-      setPromptText('');
-      setFailedText(null);
-      await refreshHistory(selectedId);
+      const acceptedReceipt: SavedInputReceipt = { ...receipt, accepted: true, settled: false };
+      storeSavedReceipt(key, acceptedReceipt);
+      setDrafts(previous => ({ ...previous, [targetSessionId]: '' }));
+      if (selectedIdRef.current === targetSessionId) {
+        setSavedReceipt(acceptedReceipt);
+        setActiveRequestId(res.requestId);
+        setFailedText(null);
+        await refreshHistory(targetSessionId);
+      }
     } catch (err) {
-      setFailedText(text);
-      setError(err instanceof Error ? err.message : String(err));
+      if (selectedIdRef.current === targetSessionId) {
+        setFailedText(text);
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
 
   const handleStop = async () => {
-    if (!connected || !selectedId || !activeRequestId) return;
+    if (!connected || !selectedId || !activeRequestId || stoppingRef.current) return;
+    const targetSessionId = selectedId;
+    const targetRequestId = activeRequestId;
+    stoppingRef.current = true;
+    setStopping(true);
     try {
-      await harness.stopInput(selectedId, activeRequestId);
+      const res = await harness.stopInput(targetSessionId, targetRequestId);
+      if (selectedIdRef.current !== targetSessionId) return;
+      if (res.outcome === 'settled' || res.outcome === 'not-found') {
+        setActiveRequestId(null);
+        const currentReceipt = savedReceiptRef.current;
+        const currentKey = receiptKeyRef.current;
+        if (currentReceipt && currentReceipt.requestId === targetRequestId && currentKey) {
+          const settledReceipt: SavedInputReceipt = { ...currentReceipt, accepted: true, settled: true };
+          setSavedReceipt(settledReceipt);
+          storeSavedReceipt(currentKey, settledReceipt);
+        }
+        void refreshHistory(targetSessionId);
+        void refreshSessions();
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (selectedIdRef.current === targetSessionId) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      stoppingRef.current = false;
+      setStopping(false);
     }
   };
 
@@ -418,7 +533,7 @@ export function RemoteCompanionApp({
             <strong style={{ fontSize: 14 }}>{t('sessions')}</strong>
             <div style={{ display: 'flex', gap: 6 }}>
               <button type="button" className="rc-btn" disabled={!connected} onClick={() => { void refreshSessions(); }}>{t('refresh')}</button>
-              <button type="button" className="rc-btn rc-btn-primary" disabled={!connected} onClick={() => { void handleCreateSession(); }}>
+              <button type="button" className="rc-btn rc-btn-primary" disabled={!connected || creatingSession} onClick={() => { void handleCreateSession(); }}>
                 + {t('newSession')}
               </button>
             </div>
@@ -479,9 +594,7 @@ export function RemoteCompanionApp({
                     className="rc-btn"
                     disabled={!connected}
                     onClick={() => {
-                      const next = !filesOpen;
-                      setFilesOpen(next);
-                      if (next) void refreshFiles(selectedId, folder);
+                      setFilesOpen(prev => !prev);
                     }}
                   >
                     {t('files')}
@@ -642,19 +755,19 @@ export function RemoteCompanionApp({
                   </button>
                   <div style={{ display: 'flex', gap: 8 }}>
                     {failedText && !sending && (
-                      <button type="button" className="rc-btn" disabled={!connected} onClick={() => { void handleSubmit(true); }}>
+                      <button type="button" className="rc-btn" disabled={!connected || !sessionListVerified} onClick={() => { void handleSubmit(true); }}>
                         {t('retrySend')}
                       </button>
                     )}
                     {isRunning && activeRequestId && (
-                      <button type="button" className="rc-btn rc-btn-danger" disabled={!connected} onClick={() => { void handleStop(); }}>
+                      <button type="button" className="rc-btn rc-btn-danger" disabled={!connected || stopping} onClick={() => { void handleStop(); }}>
                         {t('stop')}
                       </button>
                     )}
                     <button
                       type="button"
                       className="rc-btn rc-btn-primary"
-                      disabled={!connected || sending || !promptText.trim()}
+                      disabled={!connected || !sessionListVerified || sending || !promptText.trim()}
                       onClick={() => { void handleSubmit(false); }}
                     >
                       {t('send')}
@@ -678,7 +791,6 @@ export function RemoteCompanionApp({
                     onClick={() => {
                       const parent = folder.split('/').slice(0, -1).join('/');
                       setFolder(parent);
-                      void refreshFiles(selectedId, parent);
                     }}
                   >
                     ..
@@ -705,7 +817,6 @@ export function RemoteCompanionApp({
                         style={{ background: 'none', border: 'none', color: 'var(--rc-accent)', cursor: 'pointer', padding: 0, fontWeight: 500 }}
                         onClick={() => {
                           setFolder(item.ref);
-                          void refreshFiles(selectedId, item.ref);
                         }}
                       >
                         📁 {item.name}

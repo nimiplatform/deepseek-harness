@@ -123,4 +123,18 @@ describe('Nimi DSH pc-app-tunnel server and allowlist', () => {
     const unlisted = await rawHttpRequest(server.baseUrl, '/api/system/env')
     expect(unlisted.status).toBe(403)
   })
+
+  it('rejects requests immediately with 503 once the session scope signal aborts', async () => {
+    const controller = new AbortController()
+    const rpc = vi.fn(async () => ({ sessions: [], nextOffset: null }))
+    const server = await createNimiDshTunnelServer(rpc as never, controller.signal)
+    closers.push(server.close)
+
+    expect((await rawHttpRequest(server.baseUrl, '/api/dsh/health')).status).toBe(200)
+    controller.abort()
+
+    const afterAbort = await rawHttpRequest(server.baseUrl, '/api/dsh/sessions')
+    expect(afterAbort.status).toBe(503)
+    expect(rpc).not.toHaveBeenCalled()
+  })
 })

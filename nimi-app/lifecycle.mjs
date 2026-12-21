@@ -95,6 +95,7 @@ switch (process.argv[2]) {
       'apps/desktop/tests/nimi-text.spec.ts',
       'apps/desktop/tests/nimi-ecosystem.spec.ts',
       'apps/desktop/tests/nimi-tunnel.spec.ts',
+      'apps/desktop/tests/nimi-remote-companion.spec.tsx',
       'apps/desktop/tests/preload-app.spec.ts',
       'packages/client/ui-settings-general/tests/nimi-ui.client.spec.tsx',
     ])

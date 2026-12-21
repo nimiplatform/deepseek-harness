@@ -14,6 +14,7 @@ locales:
     display_name: Nimi DSH
     summary: 在主电脑选择工作区和 Nimi 模型，与助手一起完成任务。在浏览器打开同一会话，继续提问并查看结果。
 surface_tone: auto
+access_mode: auth-required
 app_access:
   - runtime.consume
   - app.activity

@@ -156,11 +156,11 @@ export class RemoteHarnessClient {
     return this.requestJson(`/api/dsh/sessions/${encodeURIComponent(sessionId)}/history?${params.toString()}`, { signal });
   }
 
-  createSession(signal?: AbortSignal): Promise<{ readonly id: string; readonly title: string }> {
+  createSession(options?: { readonly requestId?: string; readonly signal?: AbortSignal }): Promise<{ readonly id: string; readonly title: string }> {
     return this.requestJson('/api/dsh/sessions', {
       method: 'POST',
-      body: { requestId: randomUuid() },
-      signal,
+      body: { requestId: options?.requestId ?? randomUuid() },
+      signal: options?.signal,
     });
   }
 

@@ -1518,9 +1518,15 @@ export function installNimiEcosystemPlugin(
         const workspace = ctx.get('workspaceRegistry')?.list()[0]
         if (!workspace) throw rpcError('SESSION_WORKSPACE_UNAVAILABLE', 'Open Nimi DSH on the desktop and add a workspace first')
         // The managed profile already binds new sessions to the main chat model.
-        const creation = sessionController.create({ workspaceId: workspace.id }).then(created => ({
-          id: String(created.sessionId), title: 'New Session',
-        }))
+        const creation = sessionController.create({ workspaceId: workspace.id }).then(
+          created => ({ id: String(created.sessionId), title: 'New Session' }),
+          (error: unknown) => {
+            if (createdSessionsByRequestId.get(requestId) === creation) {
+              createdSessionsByRequestId.delete(requestId)
+            }
+            throw error
+          },
+        )
         createdSessionsByRequestId.set(requestId, creation)
         return creation
       }
@@ -1531,6 +1537,12 @@ export function installNimiEcosystemPlugin(
         const text = String(input.text ?? '')
         const key = requestKey(sessionId, requestId)
         if (trackedRequests.has(key)) return { requestId }
+        // Check durable session history before queuing so a stop-and-resume restart
+        // never replays a previously recorded submission or poisons trackedRequests.
+        const existingLog = await readColdOrLiveEvents(sessionId)
+        if (existingLog && scanRequestFromEvents(existingLog.events, requestId).status !== 'not-found') {
+          return { requestId }
+        }
         if (!sessionController) throw rpcError('UNAVAILABLE', 'Session controller is unavailable')
         trackedRequests.set(key, {
           sessionId,

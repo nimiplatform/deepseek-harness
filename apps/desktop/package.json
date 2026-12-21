@@ -49,8 +49,8 @@
     "purge:latest": "tsx scripts/upload-target.ts --latest --purge-only"
   },
   "dependencies": {
-    "@nimiplatform/kit": "^0.26.0-rc.1",
-    "@nimiplatform/sdk": "^0.26.0-rc.1",
+    "@nimiplatform/kit": "^0.27.0",
+    "@nimiplatform/sdk": "^0.27.0",
     "electron-updater": "^6.8.9",
     "semver": "^7.8.5",
     "ws": "^8.21.3",
@@ -77,7 +77,7 @@
     "@types/semver": "^7.8.0",
     "app-builder-lib": "26.17.0",
     "cos-nodejs-sdk-v5": "3.0.0",
-    "electron": "45.7.0",
+    "electron": "45.8.2",
     "electron-builder": "^26.17.0",
     "extract-zip": "^2.0.1",
     "js-yaml": "^4.3.2",

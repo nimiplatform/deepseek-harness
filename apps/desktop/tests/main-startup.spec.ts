@@ -458,6 +458,7 @@ vi.mock('../src/welcome-backend.ts', () => ({
       analyticsEnabled: async () => harness.analyticsEnabled,
       report: harness.analytics,
       readLocalePreference: async () => null,
+      readPreferences: async () => ({ localePreference: null, themePreference: 'system' as const }),
       read: async (): Promise<unknown> => (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>,
       save: async () => ({ ok: true }),
       account: { watch: harness.watchAccount, state: async () => ({ status: 'signed-out', attempt: null }) },
@@ -608,6 +609,159 @@ describe('desktop main startup', () => {
     invalidate!()
     rechecking.resolve(undefined)
     await expect(check).resolves.toMatchObject({ status: 'signed-out' })
+  })
+
+  it('tears down active tunnel, host runs, activity handler, and settings on session invalidation without window focus', async () => {
+    vi.stubEnv('DSH_TEST_HOST_PROFILE', 'managed')
+    vi.doMock('@nimiplatform/kit/shell/electron/host-profile', () => ({
+      NIMI_APP_HOST_PROFILE_ENVIRONMENT_KEY: 'DSH_TEST_HOST_PROFILE',
+      configureNimiElectronAppHostProfile: vi.fn(),
+    }))
+    let invalidate: ((cause?: { reasonCode: string; retryable: boolean }) => void) | undefined
+    const activityStop = vi.fn(async () => {})
+    const tunnelProxyClose = vi.fn(async () => {})
+    const tunnelServerClose = vi.fn(async () => {})
+    let capturedTunnelSignal: AbortSignal | undefined
+    vi.doMock('../src/nimi-tunnel.ts', () => ({
+      NIMI_DSH_TUNNEL_ROUTES: [],
+      createNimiDshTunnelServer: vi.fn(async (_rpc: unknown, signal: AbortSignal) => {
+        capturedTunnelSignal = signal
+        return { baseUrl: 'http://127.0.0.1:49999', close: tunnelServerClose }
+      }),
+    }))
+    const services = {
+      storage: {
+        readJson: vi.fn(async () => ({ value: '00000000-0000-4000-8000-000000000099' })),
+        writeJson: vi.fn(),
+      },
+      aiConfig: { get: vi.fn() },
+      ai: { text: {}, artifacts: {} },
+      integration: { listCatalog: vi.fn(async () => []) },
+      activity: {
+        put: vi.fn(),
+        onOpenRequest: vi.fn(() => ({ stop: activityStop })),
+      },
+    }
+    const startLocalAppTunnel = vi.fn(async () => ({ close: tunnelProxyClose }))
+    vi.doMock('@nimiplatform/kit/shell/electron/main', () => ({
+      NIMI_ELECTRON_APP_ASSET_PROTOCOL_REGISTRATION: {},
+      createNimiElectronAppChromeHost: () => ({ bindWindow: vi.fn() }),
+      registerNimiElectronAppBridge: (options: { onSessionInvalidated: (cause?: { reasonCode: string; retryable: boolean }) => void }) => {
+        invalidate = options.onSessionInvalidated
+        return {
+          services,
+          prepareSession: vi.fn(async () => {}),
+          startLocalAppTunnel,
+          unregister: vi.fn(),
+        }
+      },
+    }))
+    onTestFinished(() => {
+      vi.doUnmock('../src/nimi-tunnel.ts')
+      vi.doUnmock('@nimiplatform/kit/shell/electron/main')
+      vi.doUnmock('@nimiplatform/kit/shell/electron/host-profile')
+    })
+
+    await import('../src/main.ts')
+    await harness.navigated.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+    host.ready.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(() => {
+      expect(invoke(DESKTOP_IPC.nimiStateGet, 'app')).toMatchObject({ status: 'ready', appId: 'ai.nimi.dsh' })
+    })
+    expect(startLocalAppTunnel).toHaveBeenCalledOnce()
+    expect(capturedTunnelSignal?.aborted).toBe(false)
+
+    // Blur/hide the main window and open the Nimi settings window before invalidating.
+    const mainWindow = harness.windows[0]!
+    mainWindow.focused = false
+    mainWindow.visible = false
+    await invoke(DESKTOP_IPC.nimiSettings, 'app', 'main')
+    const settings = harness.windows[1]!
+    expect(settings.isDestroyed()).toBe(false)
+
+    // Session invalidation (e.g. sign-out / revocation in Home) must tear down immediately without focus.
+    invalidate!({ reasonCode: 'revoked', retryable: false })
+    host.exited.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(capturedTunnelSignal?.aborted).toBe(true)
+    expect(tunnelProxyClose).toHaveBeenCalledOnce()
+    expect(tunnelServerClose).toHaveBeenCalledOnce()
+    expect(activityStop).toHaveBeenCalledOnce()
+    expect(host.stop).toHaveBeenCalledOnce()
+    expect(harness.platformCloseAndWait).toHaveBeenCalled()
+    expect(settings.isDestroyed()).toBe(true)
+    expect(invoke(DESKTOP_IPC.nimiStateGet, 'app')).toMatchObject({
+      status: 'signed-out',
+      appId: 'ai.nimi.dsh',
+      errorCode: 'revoked',
+    })
+    expect(mainWindow.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.nimiStateChanged, {
+      status: 'signed-out',
+      appId: 'ai.nimi.dsh',
+      errorCode: 'revoked',
+    })
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+  })
+
+  it('aborts in-flight Host startup cleanly on session invalidation without triggering fatal recovery', async () => {
+    vi.stubEnv('DSH_TEST_HOST_PROFILE', 'managed')
+    vi.doMock('@nimiplatform/kit/shell/electron/host-profile', () => ({
+      NIMI_APP_HOST_PROFILE_ENVIRONMENT_KEY: 'DSH_TEST_HOST_PROFILE',
+      configureNimiElectronAppHostProfile: vi.fn(),
+    }))
+    let invalidate: ((cause?: { reasonCode: string; retryable: boolean }) => void) | undefined
+    const services = {
+      storage: {
+        readJson: vi.fn(async () => ({ value: '00000000-0000-4000-8000-000000000098' })),
+        writeJson: vi.fn(),
+      },
+      aiConfig: { get: vi.fn() },
+      ai: { text: {}, artifacts: {} },
+      integration: { listCatalog: vi.fn(async () => []) },
+      activity: { put: vi.fn(), onOpenRequest: vi.fn(() => ({ stop: vi.fn(async () => {}) })) },
+    }
+    vi.doMock('@nimiplatform/kit/shell/electron/main', () => ({
+      NIMI_ELECTRON_APP_ASSET_PROTOCOL_REGISTRATION: {},
+      createNimiElectronAppChromeHost: () => ({ bindWindow: vi.fn() }),
+      registerNimiElectronAppBridge: (options: { onSessionInvalidated: (cause?: { reasonCode: string; retryable: boolean }) => void }) => {
+        invalidate = options.onSessionInvalidated
+        return {
+          services,
+          prepareSession: vi.fn(async () => {}),
+          startLocalAppTunnel: vi.fn(async () => ({ close: vi.fn(async () => {}) })),
+          unregister: vi.fn(),
+        }
+      },
+    }))
+    onTestFinished(() => {
+      vi.doUnmock('@nimiplatform/kit/shell/electron/main')
+      vi.doUnmock('@nimiplatform/kit/shell/electron/host-profile')
+    })
+
+    await import('../src/main.ts')
+    await harness.navigated.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    const host = harness.hosts[0]!
+
+    // Invalidate while host.ready is still pending.
+    invalidate!({ reasonCode: 'revoked', retryable: false })
+    host.exited.resolve()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(host.stop).toHaveBeenCalledOnce()
+    expect(harness.windows[0]!.show).not.toHaveBeenCalled()
+    expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
+    expect(invoke(DESKTOP_IPC.nimiStateGet, 'app')).toMatchObject({
+      status: 'signed-out',
+      appId: 'ai.nimi.dsh',
+      errorCode: 'revoked',
+    })
   })
 
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {

@@ -500,7 +500,7 @@ async function main(): Promise<void> {
     return home
   }
 
-  let onNimiInvalidated = (): void => {}
+  let onNimiInvalidated = (_cause?: unknown): void => {}
   let onNimiReady = (_services: NimiElectronAppBusinessServices): void => {}
 
   const nimiChrome = nimiKit?.createNimiElectronAppChromeHost({
@@ -515,7 +515,7 @@ async function main(): Promise<void> {
     ...(nimiChrome ? { chromeHost: nimiChrome } : {}),
     appId: 'ai.nimi.dsh', allowedRendererUrls: [nimiSettingsUrl], ipcMain,
     assetMediaPlatform: { protocol, webRequest: session.defaultSession.webRequest, webContents },
-    onSessionInvalidated: () => { onNimiInvalidated() },
+    onSessionInvalidated: (cause) => { onNimiInvalidated(cause) },
     onSessionReady: (services) => { onNimiReady(services) },
   })
   let nimiSettingsWindow: BrowserWindow | undefined
@@ -980,16 +980,19 @@ async function main(): Promise<void> {
     finally { await Promise.all([operationJournal?.drain(500), reports]) }
   }
 
-  const reconcileBackend = (): Promise<void> => {
+  const reconcileBackend = (signal?: AbortSignal): Promise<void> => {
     startup ??= (async () => {
       await navigateMain(applicationUrl)
+      if (signal?.aborted) return
       await backend.start(async () => {
         await Promise.all([manager.applyRelease(), prepareHostEnvironment()])
       })
+      if (signal?.aborted) return
       if (backend.host !== undefined) await openInitialWindow()
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       // The existing Web document resumes through the boot IPC response.
     })().catch((error: unknown) => {
+      if (signal?.aborted) throw error
       updateJournal?.action('workspace-failed')
       reportFatal(error, 'main')
       throw error
@@ -1980,7 +1983,7 @@ async function main(): Promise<void> {
     return host.callNimiWorker<T>(operation, payload, signal, timeoutMs)
   }
 
-  const teardownNimiScope = async (): Promise<void> => {
+  const beginNimiScopeTeardown = (): Promise<unknown>[] => {
     nimiScopeAbort?.abort()
     nimiScopeAbort = undefined
     const activityDispose = nimiActivityOpenDispose
@@ -1991,14 +1994,23 @@ async function main(): Promise<void> {
     nimiTunnelServer = undefined
     nimiServices = undefined
     nimiModelInfo = undefined
+    hostUrl = undefined
+    hostCookie = undefined
+    welcomeBackend = undefined
     retireNimiSettings()
     resetNimiReadyGate()
-    await Promise.allSettled([
+    return [
       tunnelProxy?.close() ?? Promise.resolve(),
       tunnelServer?.close() ?? Promise.resolve(),
       activityDispose?.() ?? Promise.resolve(),
+      platformView.closeAndWait(),
+      browserGuests.releaseAll(),
       backend.stop(),
-    ])
+    ]
+  }
+
+  const teardownNimiScope = async (pending: readonly Promise<unknown>[] = []): Promise<void> => {
+    await Promise.allSettled([...pending, ...beginNimiScopeTeardown()])
   }
 
   const activateNimiScope = async (
@@ -2019,7 +2031,7 @@ async function main(): Promise<void> {
       scopeAbort.signal.throwIfAborted()
       nimiServices = services
       nimiModelInfo = createNimiModelCatalog(services.aiConfig)
-      await reconcileBackend()
+      await reconcileBackend(scopeAbort.signal)
       scopeAbort.signal.throwIfAborted()
       nimiActivityOpenDispose = installNimiActivityOpenHandler(services.activity, {
         sessionExists: async (sessionId) => {
@@ -2086,20 +2098,22 @@ async function main(): Promise<void> {
   }
 
   if (nimi) {
-    onNimiInvalidated = () => {
+    onNimiInvalidated = (cause) => {
       if (quitting) return
-      // Invalidation can interrupt both an active session and a queued activation.
+      // Invalidation can interrupt both an active session and a queued activation,
+      // and must tear down the tunnel, worker runs, and private views without waiting for focus.
       nimiLifecycleGeneration++
-      nimiScopeAbort?.abort()
-      retireNimiSettings()
-      publishNimiState({
-        status: 'signed-out',
-        appId: 'ai.nimi.dsh',
-        errorCode: 'session-invalid',
-      })
+      const pending = beginNimiScopeTeardown()
+      publishNimiState(cause !== undefined
+        ? classifyNimiSessionError(cause)
+        : {
+          status: 'signed-out',
+          appId: 'ai.nimi.dsh',
+          errorCode: 'session-invalid',
+        })
       void enqueueNimiLifecycle(async () => {
         if (quitting) return
-        await teardownNimiScope()
+        await teardownNimiScope(pending)
       })
     }
     onNimiReady = (services) => {
@@ -2180,17 +2194,20 @@ async function main(): Promise<void> {
   automaticCheck()
   if (nimi && nimiKit) {
     nimiBooted = true
+    const bootGeneration = nimiLifecycleGeneration
     await enqueueNimiLifecycle(async () => {
-      if (isQuitting()) return
+      if (isQuitting() || bootGeneration !== nimiLifecycleGeneration) return
       try {
         await nimi.prepareSession()
+        if (isQuitting() || bootGeneration !== nimiLifecycleGeneration) return
         await activateNimiScope(nimi.services, false)
       } catch (error) {
+        if (isQuitting() || bootGeneration !== nimiLifecycleGeneration) return
         console.warn('Nimi DSH: starting in access-gate posture (session unavailable)', error)
         publishNimiState(classifyNimiSessionError(error))
         const window = mainWindow ?? createMainWindow()
         await navigateMain(applicationUrl)
-        if (!isQuitting() && !window.isDestroyed()) {
+        if (!isQuitting() && !window.isDestroyed() && bootGeneration === nimiLifecycleGeneration) {
           window.show()
           window.webContents.send(DESKTOP_IPC.nimiStateChanged, nimiState)
         }

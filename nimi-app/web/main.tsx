@@ -95,6 +95,13 @@ function WebCompanionShell() {
   useEffect(() => {
     let disposed = false;
     const controller = new AbortController();
+    const retireSessionView = () => {
+      wasAuthenticatedRef.current = false;
+      lastScopeKeyRef.current = null;
+      clearRemoteInputReceipts();
+      setViewKey(prev => prev + 1);
+      setShellState({ connected: false, authenticated: false, scopeKey: null });
+    };
     const sync = () => {
       if (disposed) return;
       const next = readShellAuthState(getNimiShell());
@@ -108,18 +115,47 @@ function WebCompanionShell() {
       }
       setShellState(next);
     };
+    const handleScopeChange = (event: Event) => {
+      if (disposed) return;
+      const detail = (event as CustomEvent<{
+        readonly scope?: unknown;
+        readonly retained?: boolean;
+        readonly reason?: string;
+      }>).detail;
+      if (
+        detail
+        && (
+          detail.reason === 'signed-out'
+          || detail.reason === 'revoked'
+          || detail.reason === 'session-changed'
+          || (detail.reason === 'manual-disconnect' && !detail.retained)
+        )
+      ) {
+        retireSessionView();
+        if (detail.reason === 'session-changed') {
+          sync();
+        }
+        return;
+      }
+      sync();
+    };
+    const handleDisconnected = (event: Event) => {
+      if (disposed) return;
+      const detail = (event as CustomEvent<{ readonly retained?: boolean }>).detail;
+      if (detail && detail.retained === false) {
+        retireSessionView();
+        return;
+      }
+      sync();
+    };
     const handleRevoked = () => {
       if (disposed) return;
-      wasAuthenticatedRef.current = false;
-      lastScopeKeyRef.current = null;
-      clearRemoteInputReceipts();
-      setViewKey(prev => prev + 1);
-      setShellState({ connected: false, authenticated: false, scopeKey: null });
+      retireSessionView();
     };
     document.addEventListener('nimi:ready', sync);
     document.addEventListener('nimi:state-change', sync);
-    document.addEventListener('nimi:scope-change', sync);
-    document.addEventListener('nimi:disconnected', sync);
+    document.addEventListener('nimi:scope-change', handleScopeChange);
+    document.addEventListener('nimi:disconnected', handleDisconnected);
     document.addEventListener('nimi:revoked', handleRevoked);
     void waitForNimiShell({ signal: controller.signal }).then((shell) => {
       if (disposed) return;
@@ -131,8 +167,8 @@ function WebCompanionShell() {
       controller.abort();
       document.removeEventListener('nimi:ready', sync);
       document.removeEventListener('nimi:state-change', sync);
-      document.removeEventListener('nimi:scope-change', sync);
-      document.removeEventListener('nimi:disconnected', sync);
+      document.removeEventListener('nimi:scope-change', handleScopeChange);
+      document.removeEventListener('nimi:disconnected', handleDisconnected);
       document.removeEventListener('nimi:revoked', handleRevoked);
     };
   }, []);

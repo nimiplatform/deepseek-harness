@@ -63,6 +63,25 @@ export class DesktopBrowserGuests {
   }
 
   /**
+   * Release every active sidebar webview guest and discard workspace partition mappings
+   * so a retired account scope cannot leave live guests or reuse partitions.
+   */
+  async releaseAll(): Promise<void> {
+    const entries = [...this.leases.entries()]
+    this.leases.clear()
+    this.partitions.clear()
+    await Promise.allSettled(entries.map(async ([, lease]) => {
+      lease.releaseInput?.()
+      const guest = lease.guest
+      if (guest !== undefined && !guest.isDestroyed()) {
+        const destroyed = new Promise<void>((resolve) => { guest.once('destroyed', resolve) })
+        guest.close({ waitForBeforeUnload: false })
+        await destroyed
+      }
+    }))
+  }
+
+  /**
    * Install attachment checks before the application document can create a webview.
    * @param window - primary application window.
    * @param attachInput - attaches native input after guest ownership is verified and returns its disposer.

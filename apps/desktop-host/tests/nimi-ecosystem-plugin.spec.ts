@@ -513,4 +513,62 @@ describe('Nimi worker ecosystem plugin', () => {
     })
     plugin.dispose()
   })
+
+  it('deduplicates remote.session.submit against durable session history across restart and allows retrying failed session creation', async () => {
+    const requestId = '00000000-0000-4000-8000-000000000077'
+    const prompt = vi.fn(async () => ({ accepted: true as const }))
+    const create = vi.fn()
+      .mockRejectedValueOnce(new Error('temporary workspace failure'))
+      .mockResolvedValue({ sessionId: SessionId('sess-recovered') })
+    const readSession = vi.fn(async () => ({
+      session: { version: 4, id: SessionId('resumed-1'), createdAt: 1000, isSeeded: false },
+      events: [
+        { type: 'turn/start', seq: 0, time: 1000, data: { turn: 1 } },
+        {
+          type: 'user/message',
+          seq: 1,
+          time: 1001,
+          data: {
+            id: 'u1',
+            role: 'user',
+            content: [{ type: 'text', text: 'Prior prompt' }],
+            source: { kind: 'user', rpcId: requestId },
+          },
+        },
+        { type: 'turn/end', seq: 2, time: 1002, data: { turn: 1, reason: { kind: 'aborted' } } },
+      ],
+    }))
+    const { ctx } = createFakeContext({
+      sessions: { get: () => undefined, list: () => [] },
+      sessionQuery: { readSession },
+      sessionController: { prompt, create },
+      workspaceRegistry: { list: () => [{ id: 'w1' }] },
+    })
+    const plugin = installNimiEcosystemPlugin(ctx, { attachProcessRpc: false })
+    try {
+      // Fresh plugin instance has empty trackedRequests, simulating a Desktop Host stop-and-resume.
+      await expect(plugin.handleWorkerRpc('remote.session.submit', {
+        sessionId: 'resumed-1',
+        requestId,
+        text: 'Prior prompt',
+      })).resolves.toEqual({ requestId })
+      expect(prompt).not.toHaveBeenCalled()
+      await expect(plugin.handleWorkerRpc('remote.session.inputStatus', {
+        sessionId: 'resumed-1',
+        requestId,
+      })).resolves.toEqual({ requestId, status: 'unanswered' })
+
+      // Failed remote.session.create does not poison retry with the same idempotency requestId.
+      const createReqId = '00000000-0000-4000-8000-000000000088'
+      await expect(plugin.handleWorkerRpc('remote.session.create', { requestId: createReqId }))
+        .rejects.toThrow('temporary workspace failure')
+      await expect(plugin.handleWorkerRpc('remote.session.create', { requestId: createReqId }))
+        .resolves.toEqual({ id: 'sess-recovered', title: 'New Session' })
+      await expect(plugin.handleWorkerRpc('remote.session.create', { requestId: createReqId }))
+        .resolves.toEqual({ id: 'sess-recovered', title: 'New Session' })
+      expect(create).toHaveBeenCalledTimes(2)
+    } finally {
+      plugin.dispose()
+    }
+  })
 })
