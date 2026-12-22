@@ -87,6 +87,7 @@ switch (process.argv[2]) {
     break
   }
   case 'test':
+    await run(['exec', 'vitest', 'run', '--root', 'nimi-app', 'tests/web-main.spec.tsx'])
     await run([
       'exec', 'vitest', 'run', '--maxWorkers=1', '--maxConcurrency=1', '--no-file-parallelism',
       'apps/desktop-host/tests/nimi-model-adapter.spec.ts',

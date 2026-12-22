@@ -1,6 +1,6 @@
 {
   "name": "nimi-dsh",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "private": true,
   "type": "module",
   "author": "DeepSeek Harness contributors and Nimi Platform",
@@ -30,8 +30,8 @@
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "@nimiplatform/app-shell": "^0.27.0",
-    "@nimiplatform/sdk": "^0.27.0",
+    "@nimiplatform/app-shell": "^0.28.0",
+    "@nimiplatform/sdk": "^0.27.1",
     "@nimiplatform/kit": "^0.27.0"
   },
   "devDependencies": {
@@ -44,7 +44,7 @@
     "tailwindcss": "^4.3.3",
     "vite": "^8.3.8",
     "typescript": "^6.0.3",
-    "@nimiplatform/app-tools": "^0.18.0",
+    "@nimiplatform/app-tools": "^0.18.1",
     "@nimiplatform/nimi-coding": "^0.7.1"
   }
 }

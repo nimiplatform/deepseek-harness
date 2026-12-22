@@ -9,15 +9,6 @@ import '../src/remote/remote-styles.css';
 const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
 if (favicon) favicon.href = iconUrl;
 
-const REVOCATION_REASON_CODES = new Set([
-  'RUNTIME_CLIENT_SOURCE_PAUSED',
-  'RUNTIME_CLIENT_NOT_ADMITTED',
-  'SOURCE_NOT_ALLOWED',
-  'RUNTIME_CLIENT_CONTEXT_INVALID',
-  'PRIMARY_RUNTIME_BINDING_CHANGED',
-  'RUNTIME_CLIENT_SOURCE_CHANGED',
-]);
-
 interface ShellAuthState {
   readonly connected: boolean;
   readonly authenticated: boolean;
@@ -55,19 +46,14 @@ function clearRemoteInputReceipts(): void {
 
 function readShellAuthState(shell: NimiShellElement | null): ShellAuthState {
   const snapshot = shell?.snapshot;
-  if (!snapshot) {
+  if (!snapshot || snapshot.revoked || !snapshot.view) {
     return { connected: false, authenticated: false, scopeKey: null };
   }
-  const reasonCode = snapshot.issue?.reasonCode ?? '';
-  const revoked = snapshot.pendingRevocation || REVOCATION_REASON_CODES.has(reasonCode);
-  const connected = snapshot.runtime.status === 'connected' && !revoked;
-  const scopeKey = snapshot.webView?.viewKey
-    ?? (snapshot.runtime.status === 'connected' ? snapshot.runtime.scope.viewKey : null)
-    ?? (snapshot.identity.status === 'signed-in' ? snapshot.identity.viewKey : null);
-  const authenticated = !revoked
-    && snapshot.identity.status === 'signed-in'
-    && (connected || snapshot.webView !== null);
-  return { connected, authenticated, scopeKey };
+  return {
+    connected: snapshot.view.scope !== null,
+    authenticated: true,
+    scopeKey: snapshot.view.viewKey,
+  };
 }
 
 function WebCompanionShell() {
@@ -104,12 +90,13 @@ function WebCompanionShell() {
     };
     const sync = () => {
       if (disposed) return;
-      const next = readShellAuthState(getNimiShell());
+      const shell = getNimiShell();
+      const next = readShellAuthState(shell);
       const lostAuth = wasAuthenticatedRef.current && !next.authenticated;
       const scopeChanged = lastScopeKeyRef.current !== null && next.scopeKey !== lastScopeKeyRef.current;
       wasAuthenticatedRef.current = next.authenticated;
       lastScopeKeyRef.current = next.scopeKey;
-      if (lostAuth || scopeChanged) {
+      if (shell?.snapshot.revoked || lostAuth || scopeChanged) {
         clearRemoteInputReceipts();
         setViewKey(prev => prev + 1);
       }
@@ -157,6 +144,7 @@ function WebCompanionShell() {
     document.addEventListener('nimi:scope-change', handleScopeChange);
     document.addEventListener('nimi:disconnected', handleDisconnected);
     document.addEventListener('nimi:revoked', handleRevoked);
+    sync();
     void waitForNimiShell({ signal: controller.signal }).then((shell) => {
       if (disposed) return;
       syncModelLabels(shell, document.documentElement.lang === 'zh' ? 'zh' : 'en');
