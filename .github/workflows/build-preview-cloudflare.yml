@@ -116,6 +116,7 @@ jobs:
 
       - name: Upload to Cloudflare Pages
         id: upload
+        if: github.repository != 'nimiplatform/deepseek-harness'
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -142,6 +143,7 @@ jobs:
       # about what the platform does with a body that is already compressed.
       - name: Verify the protected deployment serves the image
         id: verify
+        if: github.repository != 'nimiplatform/deepseek-harness'
         continue-on-error: true
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -184,6 +186,7 @@ jobs:
       # an existing comment with older text is edited in place.
       - name: Comment the preview URL
         id: comment
+        if: github.repository != 'nimiplatform/deepseek-harness'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
