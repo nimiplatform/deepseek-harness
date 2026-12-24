@@ -1,5 +1,11 @@
 # DeepSeek Harness
 
+> **Nimi 独立适配版** · 原项目 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)
+>
+> 本分支由 Nimi 维护，并非原项目官方发行，也不代表原项目方背书。[向 Nimi 反馈本版问题](https://github.com/nimiplatform/nimi/issues)。
+>
+> 欢迎原项目方接续维护。即使许可允许继续使用，我们也会按原项目方的意愿撤下适配版。[开源适配原则](https://github.com/nimiplatform/nimi/blob/main/OPEN_SOURCE_ADAPTATIONS.md) · [ecosystem@nimi.ai](mailto:ecosystem@nimi.ai)
+
 [English](README.md) | 中文
 
 DeepSeek Harness（`dsh`）是由 [DeepSeek AI](https://deepseek.com) 开发的开源 agent harness（智能体框架）。
@@ -45,6 +51,8 @@ pnpm dsh web
 `pnpm run build` 会准备仓库产物。`pnpm dsh web` 会直接使用这些已构建产物，不会重新构建。
 
 ## 社区与支持
+
+Nimi 适配版请[向 Nimi 反馈](https://github.com/nimiplatform/nimi/issues)。以下渠道供原版使用。
 
 - 通过 [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions) 提交反馈或 bug 报告。
 - 为你的插件仓库添加 [`dsh-plugin`](https://github.com/topics/dsh-plugin) 话题，便于被发现。

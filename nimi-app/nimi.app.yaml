@@ -132,7 +132,7 @@ metadata:
   release_notes: RELEASE_NOTES.md
   author: DeepSeek Harness contributors and Nimi Platform
   homepage_url: https://github.com/nimiplatform/deepseek-harness
-  support_url: https://github.com/nimiplatform/deepseek-harness/issues
+  support_url: https://github.com/nimiplatform/nimi/issues
   storefront:
     schema_version: 2
     default_locale: en

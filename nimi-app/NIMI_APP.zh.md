@@ -29,4 +29,4 @@
 
 工作区和会话记录保存在主电脑上，按 Nimi 账号隔离。文件与终端工具使用当前桌面用户的权限。提示词、相关工具结果及音频会发送给所选的本机或云端模型。已关闭上游产品遥测。
 
-Nimi DSH 根据 MIT 许可证适配自 DeepSeek Harness。[上游项目](https://github.com/deepseek-ai/deepseek-harness) · [反馈 Nimi DSH 问题](https://github.com/nimiplatform/deepseek-harness/issues)
+Nimi DSH 根据 MIT 许可证适配自 DeepSeek Harness。[上游项目](https://github.com/deepseek-ai/deepseek-harness) · [反馈 Nimi DSH 问题](https://github.com/nimiplatform/nimi/issues)

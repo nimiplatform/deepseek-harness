@@ -29,4 +29,4 @@ Use **Settings → Integrations** to inspect granted services. External services
 
 Workspaces and session history are stored on the PC and separated by Nimi account. File and terminal tools run with your desktop user's permissions. Prompts, relevant tool results, and audio reach the local or cloud model you select. Upstream product telemetry is disabled.
 
-Nimi DSH is adapted from DeepSeek Harness under the MIT License. [Upstream project](https://github.com/deepseek-ai/deepseek-harness) · [Report a Nimi DSH issue](https://github.com/nimiplatform/deepseek-harness/issues)
+Nimi DSH is adapted from DeepSeek Harness under the MIT License. [Upstream project](https://github.com/deepseek-ai/deepseek-harness) · [Report a Nimi DSH issue](https://github.com/nimiplatform/nimi/issues)
