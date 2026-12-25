@@ -44,7 +44,7 @@
     "tailwindcss": "^4.3.3",
     "vite": "^8.3.8",
     "typescript": "^6.0.3",
-    "@nimiplatform/app-tools": "^0.18.1",
+    "@nimiplatform/app-tools": "^0.18.4",
     "@nimiplatform/nimi-coding": "^0.7.1"
   }
 }
