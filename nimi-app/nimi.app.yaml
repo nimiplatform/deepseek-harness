@@ -92,7 +92,7 @@ build:
       runtime_entry: payload/NimiDSH.exe
     macos-aarch64:
       build_command: pnpm run build:electron:macos
-      payload_path: dist-electron-package/NimiDSH.app
+      payload_path: dist-electron-package
       runtime_entry: payload/NimiDSH.app/Contents/MacOS/NimiDSH
 local_development:
   electron:
